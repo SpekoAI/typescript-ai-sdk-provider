@@ -1,0 +1,68 @@
+{
+  "name": "@spekoai/ai-sdk-provider",
+  "version": "0.1.1",
+  "description": "Speko provider for the Vercel AI SDK - routed speech and transcription across every voice provider",
+  "license": "MIT",
+  "author": "Speko",
+  "homepage": "https://github.com/SpekoAI/typescript-ai-sdk-provider#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SpekoAI/typescript-ai-sdk-provider.git"
+  },
+  "bugs": {
+    "url": "https://github.com/SpekoAI/typescript-ai-sdk-provider/issues"
+  },
+  "keywords": [
+    "speko",
+    "ai-sdk",
+    "vercel",
+    "ai",
+    "voice-ai",
+    "transcription",
+    "speech",
+    "stt",
+    "tts",
+    "provider"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "@spekoai/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@ai-sdk/provider": "^4.0.2",
+    "@ai-sdk/provider-utils": "^5.0.5",
+    "tslib": "^2.3.0"
+  },
+  "peerDependencies": {
+    "zod": "^3.25.76 || ^4.1.8"
+  },
+  "devDependencies": {
+    "@types/node": "^25",
+    "typescript": "~6.0.3",
+    "zod": "^4.3.6"
+  }
+}

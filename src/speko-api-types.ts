@@ -25,7 +25,7 @@ export type SpekoSynthesizeAPITypes = {
   text: string;
   intent: SpekoIntent;
   voice?: string;
-  /** Upstream model override, e.g. `eleven_multilingual_v2`, `sonic-2`. */
+  /** Upstream model override, e.g. `eleven_multilingual_v2`, `sonic-3.6`. */
   model?: string;
   /** 0.5 - 2. */
   speed?: number;

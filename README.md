@@ -113,7 +113,7 @@ control the router, not one model.
 | `optimizeFor` | both | `balanced` \| `accuracy` \| `latency` \| `cost`; overrides the model id preset |
 | `providers` | both | Restrict routing AND failover to these upstream providers |
 | `keywords` | transcription | Domain keywords forwarded to the routed STT provider |
-| `model` | speech | Upstream model override, e.g. `sonic-2` |
+| `model` | speech | Upstream model override, e.g. `sonic-3.6` |
 | `spokenForm` | speech | Deterministic spoken-form normalization before synthesis |
 
 ## Failover

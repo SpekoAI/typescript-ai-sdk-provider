@@ -32,7 +32,7 @@ export const spekoSpeechProviderOptionsSchema = z.object({
    */
   providers: z.array(z.string()).optional(),
   /**
-   * Upstream model override, e.g. `"eleven_multilingual_v2"` or `"sonic-2"`.
+   * Upstream model override, e.g. `"eleven_multilingual_v2"` or `"sonic-3.6"`.
    * Overrides a model pinned via the model id.
    */
   model: z.string().optional(),

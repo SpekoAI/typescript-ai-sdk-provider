@@ -33,7 +33,7 @@ description: 'Learn how to use the Speko provider for the AI SDK.'
 
 # Speko Provider
 
-[Speko](https://speko.ai) is a routing layer for voice AI: one API that picks
+[Speko](https://speko.com) is a routing layer for voice AI: one API that picks
 the best upstream speech and transcription provider (ElevenLabs, Cartesia,
 Deepgram, AssemblyAI, OpenAI, and more) per request based on live benchmarks,
 and fails over automatically when a provider degrades.

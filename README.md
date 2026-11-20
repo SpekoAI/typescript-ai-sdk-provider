@@ -1,6 +1,6 @@
 # @spekoai/ai-sdk-provider
 
-[Speko](https://speko.ai) provider for the [Vercel AI SDK](https://ai-sdk.dev) -
+[Speko](https://speko.com) provider for the [Vercel AI SDK](https://ai-sdk.dev) -
 routed speech and transcription across every voice provider.
 
 Speko is an OpenRouter-style routing layer for the voice stack (TTS + STT).

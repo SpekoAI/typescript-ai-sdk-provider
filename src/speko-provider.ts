@@ -98,7 +98,7 @@ export function createSpeko(options: SpekoProviderSettings = {}): SpekoProvider 
     );
     let parsed: URL | undefined;
     try {
-      parsed = new URL(baseURL);
+      parsed = new URL(baseURL ?? '');
     } catch {
       parsed = undefined;
     }

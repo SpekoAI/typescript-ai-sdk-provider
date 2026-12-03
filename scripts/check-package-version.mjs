@@ -6,6 +6,17 @@ import { createSpeko, VERSION } from '../dist/index.js';
 const wav = new Uint8Array(44);
 wav.set(new TextEncoder().encode('RIFF'), 0);
 wav.set(new TextEncoder().encode('WAVE'), 8);
+// A 16-bit PCM fmt chunk: the provider refuses any other WAV before the request.
+wav.set(new TextEncoder().encode('fmt '), 12);
+const header = new DataView(wav.buffer);
+header.setUint32(16, 16, true);
+header.setUint16(20, 1, true);
+header.setUint16(22, 1, true);
+header.setUint32(24, 16000, true);
+header.setUint32(28, 32000, true);
+header.setUint16(32, 2, true);
+header.setUint16(34, 16, true);
+wav.set(new TextEncoder().encode('data'), 36);
 
 const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 const marker = `${manifest.name}/${manifest.version}`;

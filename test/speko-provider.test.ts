@@ -145,11 +145,9 @@ describe('router host and idempotency key', () => {
       throw new TypeError('fetch failed', { cause: new Error('ECONNRESET') });
     });
     const provider = createSpeko({ apiKey: 'sk_speko_test', baseURL: 'https://router.test', fetch });
-    const error = await provider
-      .speech('auto')
-      .doGenerate({ text: 'hi', outputFormat: 'pcm', providerOptions: {} })
-      .catch((e: unknown) => e as { isRetryable?: boolean });
-    expect(error.isRetryable).toBe(false);
+    await expect(
+      provider.speech('auto').doGenerate({ text: 'hi', outputFormat: 'pcm', providerOptions: {} }),
+    ).rejects.toMatchObject({ isRetryable: false });
   });
 
   it('builds the endpoint from the parsed host and refuses a query in it', async () => {

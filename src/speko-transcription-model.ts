@@ -16,7 +16,7 @@ import { spekoFailedResponseHandler } from './speko-error.js';
 import { parseModelId, routingFor, type SpekoModelId } from './speko-model-id.js';
 import { spekoTranscriptionProviderOptionsSchema } from './speko-options.js';
 import { isPcm16Wav, wavDurationInSeconds } from './wav.js';
-import { withIdempotencyKey } from './idempotency.js';
+import { noRetryAfterUnkeyedSend, withIdempotencyKey } from './idempotency.js';
 
 type TranscriptionModelV4DoGenerateResult = Awaited<ReturnType<TranscriptionModelV4['doGenerate']>>;
 
@@ -105,14 +105,17 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
     const { formData, request, audioBytes, warnings } = await this.getArgs(options);
 
+    const sent = withIdempotencyKey(this.config.headers(), options.headers);
     const { value, responseHeaders } = await postFormDataToApi({
       url: this.config.url({ path: '/v1/stt/transcriptions', modelId: this.modelId }),
-      headers: withIdempotencyKey(this.config.headers(), options.headers),
+      headers: sent.headers,
       formData,
       failedResponseHandler: spekoFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(transcriptionResponseSchema),
       abortSignal: options.abortSignal,
       fetch: this.config.fetch,
+    }).catch((error: unknown) => {
+      throw noRetryAfterUnkeyedSend(error, sent.generated);
     });
 
     const durationInSeconds =

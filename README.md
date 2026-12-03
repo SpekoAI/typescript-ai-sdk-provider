@@ -49,7 +49,6 @@ import { generateSpeech } from 'ai';
 const { audio } = await generateSpeech({
   model: speko.speech('auto'),
   text: 'Welcome to Speko.',
-  voice: 'QtY3JBOUKEB5xzrRfOKc', // optional, provider-specific
   providerOptions: {
     speko: { language: 'en', objective: 'latency' },
   },
@@ -124,17 +123,21 @@ served it. Use `providers` to control the pool the router may use. A
 
 ## Notes
 
-- Transcription takes PCM16 WAV only; other input is refused before the
-  request. `segments` are the router's, in seconds; `durationInSeconds` is
+- Transcription takes PCM16 WAV only; other formats and WAV encodings are
+  refused before the request. The router checks the rest (sample rate,
+  a complete data chunk). `segments` are the router's, in seconds; `durationInSeconds` is
   the billed duration.
 - Speech `speed` and `instructions` have no router field: they are ignored
   with a warning. Pass vendor settings through `providerOptions.speko.providerOptions`.
-- Every request carries an `Idempotency-Key`: yours if you set one in the
-  provider or call `headers`, otherwise a fresh one. The AI SDK retries a
-  failed call (`maxRetries`, 2 by default) by calling the model again, which
-  gets a fresh key, so a retry after the router already took the request can
-  be charged twice. Pass a per-call `Idempotency-Key` in `headers`, or set
-  `maxRetries: 0` and retry yourself.
+- Every request carries an `Idempotency-Key`: the one in the call's
+  `headers`, otherwise a fresh one. One key is one operation: use a new key
+  for each operation, and the same key for retries of it. A key in the
+  provider's `headers` is refused, since every call would share it.
+- Without your key, a send that fails with no response (it may have reached
+  the router) is not retried by the AI SDK, so it cannot be charged twice.
+  With your key, the AI SDK retries and the router dedupes; a retry after the
+  router already ran it is refused rather than answered with the earlier
+  output.
 - `languageModel`, `embeddingModel`, and `imageModel` throw
   `NoSuchModelError` - Speko is a voice platform.
 

@@ -119,17 +119,49 @@ describe('router host and idempotency key', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('keeps an Idempotency-Key the caller set on the provider', async () => {
+  it('keeps a per-call Idempotency-Key and refuses one on the provider', async () => {
     const fetch = vi.fn(async () => new Response(new Uint8Array([0, 0]), { status: 200 }));
-    const provider = createSpeko({
-      apiKey: 'sk_speko_test',
-      baseURL: 'https://router.test',
-      headers: { 'Idempotency-Key': 'mine' },
-      fetch,
-    });
-    await provider.speech('auto').doGenerate({ text: 'hi', outputFormat: 'pcm', providerOptions: {} });
+    const provider = createSpeko({ apiKey: 'sk_speko_test', baseURL: 'https://router.test', fetch });
+    await provider
+      .speech('auto')
+      .doGenerate({ text: 'hi', outputFormat: 'pcm', providerOptions: {}, headers: { 'Idempotency-Key': 'mine' } });
     const headers = (fetch.mock.calls[0] as unknown as [string, RequestInit])[1].headers as Record<string, string>;
     expect(headers['idempotency-key']).toBe('mine');
     expect(Object.keys(headers).filter((name) => name.toLowerCase() === 'idempotency-key')).toHaveLength(1);
+
+    const shared = createSpeko({
+      apiKey: 'sk_speko_test',
+      baseURL: 'https://router.test',
+      headers: { 'Idempotency-Key': 'shared' },
+      fetch,
+    });
+    await expect(
+      shared.speech('auto').doGenerate({ text: 'hi', outputFormat: 'pcm', providerOptions: {} }),
+    ).rejects.toThrow(/per call/);
+  });
+
+  it('does not let the AI SDK retry an unkeyed send that got no response', async () => {
+    const fetch = vi.fn(async () => {
+      throw new TypeError('fetch failed', { cause: new Error('ECONNRESET') });
+    });
+    const provider = createSpeko({ apiKey: 'sk_speko_test', baseURL: 'https://router.test', fetch });
+    const error = await provider
+      .speech('auto')
+      .doGenerate({ text: 'hi', outputFormat: 'pcm', providerOptions: {} })
+      .catch((e: unknown) => e as { isRetryable?: boolean });
+    expect(error.isRetryable).toBe(false);
+  });
+
+  it('builds the endpoint from the parsed host and refuses a query in it', async () => {
+    const fetch = vi.fn(async () => new Response(new Uint8Array([0, 0]), { status: 200 }));
+    await createSpeko({ apiKey: 'sk_speko_test', baseURL: 'https://router.test/base/', fetch })
+      .speech('auto')
+      .doGenerate({ text: 'hi', outputFormat: 'pcm', providerOptions: {} });
+    expect((fetch.mock.calls[0] as unknown as [string])[0]).toBe('https://router.test/base/v1/tts/speech');
+    await expect(
+      createSpeko({ apiKey: 'sk_speko_test', baseURL: 'https://router.test/?x=1', fetch })
+        .speech('auto')
+        .doGenerate({ text: 'hi', providerOptions: {} }),
+    ).rejects.toThrow(/absolute http/);
   });
 });

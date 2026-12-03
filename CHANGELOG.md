@@ -10,7 +10,7 @@ Published under the npm dist-tag `next` until the platform swap. See
 - API keys must start with `sk_speko_`.
 - Speech calls `POST /v1/tts/speech`; transcription calls `POST /v1/stt/transcriptions` (multipart, PCM16 WAV only).
 - `optimizeFor` is now `objective` (`accuracy` is now `quality`). `region`, `model`, `spokenForm`, `sttOptions` and `keywords` are removed. New: `sampleRate` and `providerOptions` for speech.
-- `providerMetadata.speko` reports `provider`, `model`, `region`, `requestId` (and `attemptId` for transcription, `characters` for speech). `failoverCount`, `scoresRunId` and `confidence` are gone.
+- `providerMetadata.speko` reports `provider`, `model`, `region`, `requestId`, `attemptId` (and `characters` for speech). `failoverCount`, `scoresRunId` and `confidence` are gone.
 - Errors carry the router's code and hint; `isRetryable` follows the router's `retryable`.
 - Exported wire types follow the router: `SpekoRouting`, `SpekoSpeechRequest`, `SpekoTranscriptionRequest`, `SpekoTranscriptionResponse`, `SpekoRoute`, `SpekoAudioConfig`. `SpekoIntent`, `SpekoConstraints`, `SpekoSynthesizeAPITypes`, `SpekoTranscribeDoneEvent` and `SpekoOptimizeFor` (now `SpekoObjective`) are removed.
 

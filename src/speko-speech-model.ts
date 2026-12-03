@@ -10,7 +10,7 @@ import { spekoFailedResponseHandler } from './speko-error.js';
 import { parseModelId, routingFor, type SpekoModelId } from './speko-model-id.js';
 import { spekoSpeechProviderOptionsSchema } from './speko-options.js';
 import { pcmToWav } from './wav.js';
-import { withIdempotencyKey } from './idempotency.js';
+import { noRetryAfterUnkeyedSend, withIdempotencyKey } from './idempotency.js';
 
 const DEFAULT_SAMPLE_RATE = 24_000;
 
@@ -75,7 +75,7 @@ export class SpekoSpeechModel implements SpeechModelV4 {
         type: 'unsupported',
         feature: 'speed',
         details:
-          'Speed is a vendor setting on the router. Pass it as providerOptions.speko.providerOptions, e.g. { cartesia: { speed: 1.1 } } or { elevenlabs: { speed: 1.1 } }.',
+          'Speed is a vendor setting on the router. Pass it as providerOptions.speko.providerOptions, e.g. { cartesia: { speed: 1.1 } }.',
       });
     }
     if (instructions !== undefined) {
@@ -119,14 +119,17 @@ export class SpekoSpeechModel implements SpeechModelV4 {
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
     const { requestBody, warnings, outputFormat, sampleRate } = await this.getArgs(options);
 
+    const sent = withIdempotencyKey(this.config.headers(), options.headers);
     const { value: pcm, responseHeaders } = await postJsonToApi({
       url: this.config.url({ path: '/v1/tts/speech', modelId: this.modelId }),
-      headers: withIdempotencyKey(this.config.headers(), options.headers),
+      headers: sent.headers,
       body: requestBody,
       failedResponseHandler: spekoFailedResponseHandler,
       successfulResponseHandler: createBinaryResponseHandler(),
       abortSignal: options.abortSignal,
       fetch: this.config.fetch,
+    }).catch((error: unknown) => {
+      throw noRetryAfterUnkeyedSend(error, sent.generated);
     });
 
     const audio = outputFormat === 'pcm' ? pcm : pcmToWav(pcm, { sampleRate });

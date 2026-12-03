@@ -20,7 +20,7 @@ export const spekoSpeechProviderOptionsSchema = z.object({
   language: z.string().optional(),
   /** Overrides the objective implied by the model id (`auto-fast`, ...). */
   objective: objectiveSchema.optional(),
-  /** Auto routing only among these providers, e.g. `["elevenlabs", "cartesia"]`. */
+  /** Auto routing only among these providers, e.g. `["cartesia", "hopper"]`. */
   providers: z.array(z.string()).optional(),
   /** Output sample rate in Hz, 8000 to 192000. Defaults to 24000. */
   sampleRate: z.number().int().min(8000).max(192000).optional(),
@@ -44,7 +44,7 @@ export const spekoTranscriptionProviderOptionsSchema = z.object({
   language: z.string().optional(),
   /** Overrides the objective implied by the model id (`auto-fast`, ...). */
   objective: objectiveSchema.optional(),
-  /** Auto routing only among these providers, e.g. `["deepgram", "assemblyai"]`. */
+  /** Auto routing only among these providers, e.g. `["deepgram", "cartesia"]`. */
   providers: z.array(z.string()).optional(),
   // No transcription options (keywords, diarization, ...): the router refuses
   // them on batch transcription today.

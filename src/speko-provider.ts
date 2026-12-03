@@ -35,8 +35,8 @@ export interface SpekoProvider extends ProviderV4 {
    * Creates a speech model on the Speko router.
    *
    * @param modelId `auto` (default), `auto-fast`, `auto-quality`,
-   * `auto-cheap`, a provider (`elevenlabs`), or `provider/model`
-   * (`elevenlabs/eleven_multilingual_v2`).
+   * `auto-cheap`, a provider (`cartesia`), or `provider/model`
+   * (`cartesia/sonic-3.6`).
    */
   speech(modelId?: SpekoModelId): SpeechModelV4;
 
@@ -103,12 +103,21 @@ export function createSpeko(options: SpekoProviderSettings = {}): SpekoProvider 
       parsed = undefined;
     }
     // A blank or relative host would send the key to the page's own origin.
-    if (!parsed || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')) {
+    if (
+      !parsed ||
+      (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') ||
+      !/^https?:\/\/[^/?#\\]/i.test(baseURL ?? '') ||
+      parsed.username !== '' ||
+      parsed.password !== '' ||
+      parsed.search !== '' ||
+      parsed.hash !== ''
+    ) {
       throw new LoadSettingError({
-        message: 'Speko router host (baseURL or SPEKO_ROUTER_URL) must be an absolute http(s) URL.',
+        message:
+          'Speko router host (baseURL or SPEKO_ROUTER_URL) must be an absolute http(s) URL such as https://router.example.com, without user info, query or fragment.',
       });
     }
-    return `${baseURL}${path}`;
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}${path}`;
   };
 
   const createTranscriptionModel = (modelId: SpekoModelId = 'auto'): TranscriptionModelV4 =>

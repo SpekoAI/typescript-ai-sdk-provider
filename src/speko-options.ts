@@ -46,11 +46,8 @@ export const spekoTranscriptionProviderOptionsSchema = z.object({
   objective: objectiveSchema.optional(),
   /** Auto routing only among these providers, e.g. `["deepgram", "assemblyai"]`. */
   providers: z.array(z.string()).optional(),
-  /**
-   * Vocabulary-biasing terms, at most 100 of at most 64 characters. A routed
-   * model that cannot honour them refuses the request.
-   */
-  keywords: z.array(z.string()).optional(),
+  // No transcription options (keywords, diarization, ...): the router refuses
+  // them on batch transcription today.
 });
 
 export type SpekoTranscriptionProviderOptions = z.infer<

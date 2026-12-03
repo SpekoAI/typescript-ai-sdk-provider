@@ -78,14 +78,9 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
       });
     }
 
-    const keywords =
-      spekoOptions?.keywords !== undefined && spekoOptions.keywords.length > 0
-        ? spekoOptions.keywords
-        : undefined;
     const request: SpekoTranscriptionRequest = {
       ...(routing !== undefined && { routing }),
       ...(spekoOptions?.language !== undefined && { language: spekoOptions.language }),
-      ...(keywords !== undefined && { options: { keywords } }),
     };
 
     const formData = new FormData();

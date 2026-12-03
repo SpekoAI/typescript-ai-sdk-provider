@@ -27,7 +27,6 @@ export type SpekoSpeechRequest = {
 export type SpekoTranscriptionRequest = {
   routing?: SpekoRouting;
   language?: string;
-  options?: { keywords?: string[] };
 };
 
 /** Where the router sent a request. */

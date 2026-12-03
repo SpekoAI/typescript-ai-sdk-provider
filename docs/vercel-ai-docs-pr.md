@@ -122,7 +122,6 @@ const { text } = await transcribe({
       language: 'es-MX',
       objective: 'quality',
       providers: ['deepgram', 'assemblyai'],
-      keywords: ['Speko', 'Vercel'],
     },
   },
 });
@@ -135,7 +134,6 @@ Available options:
 - `objective` - `balanced` | `quality` | `latency` | `cost`. Overrides
   the preset implied by the model id.
 - `providers` - Auto routing among these providers only.
-- `keywords` - Transcription only: vocabulary-biasing terms.
 - `sampleRate` - Speech only: output sample rate in Hz (default 24000).
 - `providerOptions` - Speech only: the vendor's own settings by provider,
   e.g. `{ cartesia: { speed: 1.1 } }`.

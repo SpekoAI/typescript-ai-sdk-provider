@@ -38,6 +38,8 @@ A missing host throws `LoadSettingError`, and a missing or legacy key throws
 - Audio must be PCM16 WAV. Other formats are refused before the request with
   `InvalidArgumentError`; convert them first.
 - `providerOptions.speko.sttOptions` is removed; use `language`.
+- `providerOptions.speko.keywords` is removed: the router refuses transcription
+  options (keywords, diarization, ...) on batch transcription today.
 - `segments` come from the router with real timings; `durationInSeconds` is
   the billed duration.
 

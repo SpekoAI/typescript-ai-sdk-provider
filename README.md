@@ -75,7 +75,6 @@ const result = await transcribe({
   providerOptions: {
     speko: {
       language: 'es-MX',
-      keywords: ['Speko', 'Vercel'],
     },
   },
 });
@@ -113,7 +112,6 @@ control the router, not one model.
 | `language` | both | BCP-47 language tag, e.g. `en`, `es-MX`. Omitted means English for speech |
 | `objective` | both | `balanced` \| `quality` \| `latency` \| `cost`; overrides the model id preset |
 | `providers` | both | Auto routing among these providers only; overrides a provider in the model id |
-| `keywords` | transcription | Vocabulary-biasing terms; a model that cannot honour them refuses |
 | `sampleRate` | speech | Output sample rate in Hz, 8000 to 192000. Default 24000 |
 | `providerOptions` | speech | The vendor's own settings by provider, e.g. `{ cartesia: { speed: 1.1 } }` |
 

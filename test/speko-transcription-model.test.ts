@@ -74,7 +74,7 @@ describe('SpekoTranscriptionModel.doGenerate', () => {
     await model.doGenerate({
       audio: WAV,
       mediaType: 'audio/wav',
-      providerOptions: { speko: { language: 'es-MX', keywords: ['Speko'] } },
+      providerOptions: { speko: { language: 'es-MX' } },
     });
 
     const request = requests[0];
@@ -86,7 +86,6 @@ describe('SpekoTranscriptionModel.doGenerate', () => {
     expect(meta).toEqual({
       routing: { mode: 'explicit', provider: 'deepgram', model: 'nova-3' },
       language: 'es-MX',
-      options: { keywords: ['Speko'] },
     });
     expect(audio).toEqual(WAV);
   });

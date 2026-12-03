@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isWav, pcmToWav, wavDurationInSeconds } from '../src/wav.js';
+import { isPcm16Wav, isWav, pcmToWav, wavDurationInSeconds } from '../src/wav.js';
 
 describe('isWav', () => {
   it('accepts a RIFF/WAVE header and refuses anything else', () => {
@@ -61,5 +61,15 @@ describe('wavDurationInSeconds', () => {
   it('returns undefined for non-WAV bytes', () => {
     expect(wavDurationInSeconds(new Uint8Array([1, 2, 3]))).toBeUndefined();
     expect(wavDurationInSeconds(new Uint8Array(64))).toBeUndefined();
+  });
+});
+
+describe('isPcm16Wav', () => {
+  it('accepts 16-bit PCM and refuses 24-bit or float WAV', () => {
+    expect(isPcm16Wav(pcmToWav(new Uint8Array(4), { sampleRate: 16000 }))).toBe(true);
+    expect(isPcm16Wav(pcmToWav(new Uint8Array(6), { sampleRate: 16000, bitsPerSample: 24 }))).toBe(false);
+    const float = pcmToWav(new Uint8Array(8), { sampleRate: 16000, bitsPerSample: 32 });
+    new DataView(float.buffer).setUint16(20, 3, true);
+    expect(isPcm16Wav(float)).toBe(false);
   });
 });

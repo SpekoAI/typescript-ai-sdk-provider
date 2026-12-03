@@ -86,7 +86,7 @@ const { text } = await transcribe({
 
 The model id selects a routing strategy, not a single model: `auto`
 (router default), `auto-fast`, `auto-quality`, `auto-cheap`, a provider pin
-(`deepgram`), or a provider/model pin (`elevenlabs/eleven_multilingual_v2`).
+(`deepgram`), or a provider/model pin (`cartesia/sonic-3.6`).
 
 ## Provider options
 
@@ -121,7 +121,7 @@ const { text } = await transcribe({
     speko: {
       language: 'es-MX',
       objective: 'quality',
-      providers: ['deepgram', 'assemblyai'],
+      providers: ['deepgram', 'cartesia'],
     },
   },
 });

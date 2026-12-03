@@ -3,6 +3,7 @@ import {
   type ImageModelV4,
   type LanguageModelV4,
   LoadAPIKeyError,
+  LoadSettingError,
   NoSuchModelError,
   type ProviderV4,
   type SpeechModelV4,
@@ -95,6 +96,18 @@ export function createSpeko(options: SpekoProviderSettings = {}): SpekoProvider 
         description: 'Speko router host',
       }),
     );
+    let parsed: URL | undefined;
+    try {
+      parsed = new URL(baseURL);
+    } catch {
+      parsed = undefined;
+    }
+    // A blank or relative host would send the key to the page's own origin.
+    if (!parsed || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')) {
+      throw new LoadSettingError({
+        message: 'Speko router host (baseURL or SPEKO_ROUTER_URL) must be an absolute http(s) URL.',
+      });
+    }
     return `${baseURL}${path}`;
   };
 

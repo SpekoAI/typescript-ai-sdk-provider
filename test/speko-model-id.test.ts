@@ -24,8 +24,9 @@ describe('parseModelId', () => {
     expect(parseModelId('together/meta-llama/x')).toEqual({ provider: 'together', model: 'meta-llama/x' });
   });
 
-  it('ignores an empty model part', () => {
-    expect(parseModelId('deepgram/')).toEqual({ provider: 'deepgram' });
+  it('refuses a pin missing its provider or model', () => {
+    expect(() => parseModelId('deepgram/')).toThrow(/provider\/model/);
+    expect(() => parseModelId('/nova-3')).toThrow(/provider\/model/);
   });
 });
 
@@ -57,11 +58,15 @@ describe('routingFor', () => {
     expect(routingFor(parseModelId('deepgram/nova-3'), { objective: 'cost' }).objectiveIgnored).toBe(true);
   });
 
-  it('lets providers override the model id pin', () => {
-    expect(routingFor(parseModelId('deepgram/nova-3'), { providers: ['a', 'b'], objective: 'cost' }).routing).toEqual({
+  it('lets providers override a provider-only id', () => {
+    expect(routingFor(parseModelId('deepgram'), { providers: ['a', 'b'], objective: 'cost' }).routing).toEqual({
       mode: 'auto',
       objective: 'cost',
       allow_providers: ['a', 'b'],
     });
+  });
+
+  it('refuses providers next to an exact provider/model pin', () => {
+    expect(() => routingFor(parseModelId('deepgram/nova-3'), { providers: ['cartesia'] })).toThrow(/exact model/);
   });
 });

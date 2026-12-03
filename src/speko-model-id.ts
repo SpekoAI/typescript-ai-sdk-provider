@@ -1,3 +1,4 @@
+import { InvalidArgumentError } from '@ai-sdk/provider';
 import type { SpekoObjective } from './speko-options.js';
 
 /**
@@ -11,7 +12,7 @@ import type { SpekoObjective } from './speko-options.js';
  * - `auto-cheap` - objective `cost`
  * - `<provider>` - auto routing restricted to one provider, e.g. `deepgram`
  * - `<provider>/<model>` - explicit routing to one provider and model, e.g.
- *   `elevenlabs/eleven_multilingual_v2`
+ *   `cartesia/sonic-3.6`
  */
 export type SpekoModelId = 'auto' | 'auto-fast' | 'auto-quality' | 'auto-cheap' | (string & {});
 
@@ -44,10 +45,14 @@ export function parseModelId(modelId: string): ParsedModelId {
 
   const provider = modelId.slice(0, slashIndex);
   const model = modelId.slice(slashIndex + 1);
-  return {
-    provider,
-    ...(model.length > 0 && { model }),
-  };
+  // A half-written pin must not quietly become auto routing.
+  if (provider.trim() === '' || model.trim() === '') {
+    throw new InvalidArgumentError({
+      argument: 'modelId',
+      message: `Speko model id "${modelId}" needs both parts: provider/model.`,
+    });
+  }
+  return { provider, model };
 }
 
 /** The router's `routing` object: auto (objective, allow-list) or explicit (provider and model). */
@@ -57,7 +62,7 @@ export type SpekoRouting =
 
 /**
  * Builds the router's `routing` from the model id and `providerOptions.speko`.
- * `providers` overrides a provider pinned by the model id. An explicit
+ * `providers` overrides a provider-only id and is refused next to a provider/model pin. An explicit
  * `provider/model` id takes no objective. `undefined` means the router default.
  */
 export function routingFor(
@@ -72,6 +77,13 @@ export function routingFor(
   });
 
   if (options.providers !== undefined) {
+    if (parsed.model !== undefined) {
+      // An exact pin and a provider filter cannot both hold; refuse rather than drop the pin.
+      throw new InvalidArgumentError({
+        argument: 'providerOptions.speko.providers',
+        message: 'A provider/model id routes to that exact model; remove providers or use a provider or auto id.',
+      });
+    }
     return { routing: auto(options.providers), objectiveIgnored: false };
   }
   if (parsed.provider !== undefined && parsed.model !== undefined) {

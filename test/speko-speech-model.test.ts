@@ -41,10 +41,11 @@ function pcmResponse(headers: Record<string, string> = {}): Response {
     status: 200,
     headers: {
       'content-type': 'application/octet-stream',
-      'speko-provider': 'elevenlabs',
-      'speko-model': 'eleven_flash_v2_5',
+      'speko-provider': 'cartesia',
+      'speko-model': 'sonic-3.6',
       'speko-region': 'us-east-1',
       'speko-request-id': 'req_9',
+      'speko-attempt-id': 'att_9',
       'speko-usage-characters': '17',
       ...headers,
     },
@@ -96,11 +97,12 @@ describe('SpekoSpeechModel.doGenerate', () => {
     expect(new TextDecoder().decode(audio.slice(0, 4))).toBe('RIFF');
     expect(new DataView(audio.buffer).getUint32(24, true)).toBe(16000);
     expect(audio.slice(44)).toEqual(PCM);
-    expect(result.response.modelId).toBe('elevenlabs/eleven_flash_v2_5');
+    expect(result.response.modelId).toBe('cartesia/sonic-3.6');
     expect(result.providerMetadata?.['speko']).toEqual({
-      provider: 'elevenlabs',
-      model: 'eleven_flash_v2_5',
+      provider: 'cartesia',
+      model: 'sonic-3.6',
       region: 'us-east-1',
+      attemptId: 'att_9',
       requestId: 'req_9',
       characters: 17,
       sampleRate: 16000,
@@ -131,10 +133,10 @@ describe('SpekoSpeechModel.doGenerate', () => {
   });
 
   it('routes a provider/model id explicitly', async () => {
-    const { model, requests } = createModel('elevenlabs/eleven_multilingual_v2');
+    const { model, requests } = createModel('cartesia/sonic-3.6');
     await model.doGenerate({ text: 'hi', providerOptions: {} });
     expect(requests[0]?.body).toMatchObject({
-      routing: { mode: 'explicit', provider: 'elevenlabs', model: 'eleven_multilingual_v2' },
+      routing: { mode: 'explicit', provider: 'cartesia', model: 'sonic-3.6' },
     });
   });
 

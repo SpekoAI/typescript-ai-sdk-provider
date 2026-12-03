@@ -14,7 +14,7 @@ npm install @spekoai/ai-sdk-provider@next
 | `baseURL` defaulted to `https://api.speko.dev` | `baseURL` is the router host, from the option or `SPEKO_ROUTER_URL`; required, no default |
 | any `SPEKO_API_KEY` | the key must start with `sk_speko_` (created in the new console) |
 
-A missing host throws `LoadSettingError`, and a missing or legacy key throws
+A missing, blank or relative host throws `LoadSettingError`, and a missing or legacy key throws
 `LoadAPIKeyError`, before any request.
 
 ## Speech
@@ -23,9 +23,9 @@ A missing host throws `LoadSettingError`, and a missing or legacy key throws
 
 | 0.x | 1.0 |
 | --- | --- |
-| `speed` | ignored with a warning; use `providerOptions.speko.providerOptions`, e.g. `{ cartesia: { speed: 1.1 } }` or `{ elevenlabs: { speed: 1.1 } }` |
+| `speed` | ignored with a warning; use `providerOptions.speko.providerOptions`, e.g. `{ cartesia: { speed: 1.1 } }` |
 | `instructions` | ignored with a warning |
-| sample rate chosen by the provider | you choose it: `providerOptions.speko.sampleRate` (default 24000) |
+| sample rate chosen by the provider | you choose it: `providerOptions.speko.sampleRate` (default 24000; `hamsa/default` takes only 8000 or 16000) |
 | `providerOptions.speko.model` | use a `provider/model` model id |
 | `providerOptions.speko.spokenForm` | removed; for Cartesia, `{ cartesia: { normalization: 'auto' } }` is the closest setting |
 | `language` defaulted to `en` | omitted means English on the router |
@@ -35,8 +35,9 @@ A missing host throws `LoadSettingError`, and a missing or legacy key throws
 `POST /v1/transcribe` (raw body, `X-Speko-*` headers, SSE response) became
 `POST /v1/stt/transcriptions` (multipart `request` then `audio`, JSON response).
 
-- Audio must be PCM16 WAV. Other formats are refused before the request with
-  `InvalidArgumentError`; convert them first.
+- Audio must be 16-bit integer PCM WAV. Other formats and WAV encodings
+  (24-bit, float) are refused before the request with `InvalidArgumentError`;
+  convert them first.
 - `providerOptions.speko.sttOptions` is removed; use `language`.
 - `providerOptions.speko.keywords` is removed: the router refuses transcription
   options (keywords, diarization, ...) on batch transcription today.
@@ -50,13 +51,13 @@ A missing host throws `LoadSettingError`, and a missing or legacy key throws
 | `optimizeFor: 'balanced' \| 'accuracy' \| 'latency' \| 'cost'` | `objective: 'balanced' \| 'quality' \| 'latency' \| 'cost'` |
 | `auto-quality` meant `accuracy` | `auto-quality` means `quality` |
 | `region` | removed: the router picks its own region and reports it |
-| `providers` | unchanged: auto routing among these providers |
+| `providers` | auto routing among these providers; refused (`InvalidArgumentError`) next to a `provider/model` id |
 | `provider/model` id | explicit routing to that provider and model; an `objective` is ignored with a warning |
 
 ## Metadata and errors
 
-`providerMetadata.speko` is `{ provider, model, region, requestId, characters,
-sampleRate, outputFormat }` for speech and `{ provider, model, region,
+`providerMetadata.speko` is `{ provider, model, region, attemptId, requestId,
+characters, sampleRate, outputFormat }` for speech and `{ provider, model, region,
 attemptId, requestId }` for transcription. `failoverCount`, `scoresRunId` and
 `confidence` are gone.
 

@@ -1,6 +1,5 @@
 import type { SharedV4Warning, SpeechModelV4 } from '@ai-sdk/provider';
 import {
-  combineHeaders,
   createBinaryResponseHandler,
   parseProviderOptions,
   postJsonToApi,
@@ -11,6 +10,7 @@ import { spekoFailedResponseHandler } from './speko-error.js';
 import { parseModelId, routingFor, type SpekoModelId } from './speko-model-id.js';
 import { spekoSpeechProviderOptionsSchema } from './speko-options.js';
 import { pcmToWav } from './wav.js';
+import { withIdempotencyKey } from './idempotency.js';
 
 const DEFAULT_SAMPLE_RATE = 24_000;
 
@@ -121,11 +121,7 @@ export class SpekoSpeechModel implements SpeechModelV4 {
 
     const { value: pcm, responseHeaders } = await postJsonToApi({
       url: this.config.url({ path: '/v1/tts/speech', modelId: this.modelId }),
-      headers: combineHeaders(
-        this.config.headers(),
-        { 'idempotency-key': globalThis.crypto.randomUUID() },
-        options.headers,
-      ),
+      headers: withIdempotencyKey(this.config.headers(), options.headers),
       body: requestBody,
       failedResponseHandler: spekoFailedResponseHandler,
       successfulResponseHandler: createBinaryResponseHandler(),
@@ -157,6 +153,7 @@ export class SpekoSpeechModel implements SpeechModelV4 {
           provider: routedProvider ?? null,
           model: routedModel ?? null,
           region: responseHeaders?.['speko-region'] ?? null,
+          attemptId: responseHeaders?.['speko-attempt-id'] ?? null,
           requestId: responseHeaders?.['speko-request-id'] ?? null,
           characters: Number.isFinite(characters) ? characters : null,
           sampleRate,

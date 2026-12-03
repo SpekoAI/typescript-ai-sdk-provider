@@ -108,3 +108,28 @@ describe('createSpeko', () => {
     expect(request.headers.get('x-org-tag')).toBe('qa');
   });
 });
+
+describe('router host and idempotency key', () => {
+  it('refuses a blank or relative router host before any request', async () => {
+    const fetch = vi.fn();
+    const provider = createSpeko({ apiKey: 'sk_speko_test', baseURL: '/relative', fetch });
+    await expect(
+      provider.speech('auto').doGenerate({ text: 'hi', providerOptions: {} }),
+    ).rejects.toThrow(/absolute http/);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('keeps an Idempotency-Key the caller set on the provider', async () => {
+    const fetch = vi.fn(async () => new Response(new Uint8Array([0, 0]), { status: 200 }));
+    const provider = createSpeko({
+      apiKey: 'sk_speko_test',
+      baseURL: 'https://router.test',
+      headers: { 'Idempotency-Key': 'mine' },
+      fetch,
+    });
+    await provider.speech('auto').doGenerate({ text: 'hi', outputFormat: 'pcm', providerOptions: {} });
+    const headers = (fetch.mock.calls[0] as unknown as [string, RequestInit])[1].headers as Record<string, string>;
+    expect(headers['idempotency-key']).toBe('mine');
+    expect(Object.keys(headers).filter((name) => name.toLowerCase() === 'idempotency-key')).toHaveLength(1);
+  });
+});

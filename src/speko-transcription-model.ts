@@ -4,7 +4,6 @@ import {
   type TranscriptionModelV4,
 } from '@ai-sdk/provider';
 import {
-  combineHeaders,
   convertBase64ToUint8Array,
   createJsonResponseHandler,
   parseProviderOptions,
@@ -16,7 +15,8 @@ import type { SpekoConfig } from './speko-config.js';
 import { spekoFailedResponseHandler } from './speko-error.js';
 import { parseModelId, routingFor, type SpekoModelId } from './speko-model-id.js';
 import { spekoTranscriptionProviderOptionsSchema } from './speko-options.js';
-import { isWav, wavDurationInSeconds } from './wav.js';
+import { isPcm16Wav, wavDurationInSeconds } from './wav.js';
+import { withIdempotencyKey } from './idempotency.js';
 
 type TranscriptionModelV4DoGenerateResult = Awaited<ReturnType<TranscriptionModelV4['doGenerate']>>;
 
@@ -59,7 +59,7 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
     const audioBytes = typeof audio === 'string' ? convertBase64ToUint8Array(audio) : audio;
     // The router reads the format from the WAV header; anything else is
     // refused here, before an upload that would be billed and then fail.
-    if (!isWav(audioBytes)) {
+    if (!isPcm16Wav(audioBytes)) {
       throw new InvalidArgumentError({
         argument: 'audio',
         message: 'Speko transcribes PCM16 WAV audio (RIFF/WAVE). Convert other formats first.',
@@ -107,11 +107,7 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
 
     const { value, responseHeaders } = await postFormDataToApi({
       url: this.config.url({ path: '/v1/stt/transcriptions', modelId: this.modelId }),
-      headers: combineHeaders(
-        this.config.headers(),
-        { 'idempotency-key': globalThis.crypto.randomUUID() },
-        options.headers,
-      ),
+      headers: withIdempotencyKey(this.config.headers(), options.headers),
       formData,
       failedResponseHandler: spekoFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(transcriptionResponseSchema),

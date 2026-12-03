@@ -95,11 +95,11 @@ The model id selects a routing strategy, not a single model:
 | `auto-quality` | Objective `quality` |
 | `auto-cheap` | Objective `cost` |
 | `deepgram` | Auto routing among that provider's models only |
-| `elevenlabs/eleven_multilingual_v2` | Explicit routing to that provider and model |
+| `cartesia/sonic-3.6` | Explicit routing to that provider and model |
 
 ```ts
 speko.transcription('auto-quality');
-speko.speech('elevenlabs/eleven_multilingual_v2');
+speko.speech('cartesia/sonic-3.6');
 ```
 
 ## Routing options (`providerOptions.speko`)
@@ -111,8 +111,8 @@ control the router, not one model.
 | --- | --- | --- |
 | `language` | both | BCP-47 language tag, e.g. `en`, `es-MX`. Omitted means English for speech |
 | `objective` | both | `balanced` \| `quality` \| `latency` \| `cost`; overrides the model id preset |
-| `providers` | both | Auto routing among these providers only; overrides a provider in the model id |
-| `sampleRate` | speech | Output sample rate in Hz, 8000 to 192000. Default 24000 |
+| `providers` | both | Auto routing among these providers only; overrides a provider-only model id, and is refused next to a `provider/model` id |
+| `sampleRate` | speech | Output sample rate in Hz, 8000 to 192000. Default 24000; some models take fewer rates (`hamsa/default`: 8000 or 16000 only) |
 | `providerOptions` | speech | The vendor's own settings by provider, e.g. `{ cartesia: { speed: 1.1 } }` |
 
 ## Failover
@@ -129,8 +129,12 @@ served it. Use `providers` to control the pool the router may use. A
   the billed duration.
 - Speech `speed` and `instructions` have no router field: they are ignored
   with a warning. Pass vendor settings through `providerOptions.speko.providerOptions`.
-- Every request carries a fresh `Idempotency-Key`; pass your own in
-  `headers` to make a retry safe.
+- Every request carries an `Idempotency-Key`: yours if you set one in the
+  provider or call `headers`, otherwise a fresh one. The AI SDK retries a
+  failed call (`maxRetries`, 2 by default) by calling the model again, which
+  gets a fresh key, so a retry after the router already took the request can
+  be charged twice. Pass a per-call `Idempotency-Key` in `headers`, or set
+  `maxRetries: 0` and retry yourself.
 - `languageModel`, `embeddingModel`, and `imageModel` throw
   `NoSuchModelError` - Speko is a voice platform.
 

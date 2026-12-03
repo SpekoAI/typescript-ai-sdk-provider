@@ -14,6 +14,25 @@ export function isWav(bytes: Uint8Array): boolean {
   return bytes.byteLength >= 12 && readAscii(bytes, 0, 4) === 'RIFF' && readAscii(bytes, 8, 4) === 'WAVE';
 }
 
+/** True for a RIFF/WAVE file whose `fmt ` chunk says integer PCM at 16 bits. */
+export function isPcm16Wav(bytes: Uint8Array): boolean {
+  if (!isWav(bytes)) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 12;
+  while (offset + 8 <= bytes.byteLength) {
+    const chunkSize = view.getUint32(offset + 4, true);
+    const body = offset + 8;
+    if (readAscii(bytes, offset, 4) === 'fmt ') {
+      if (body + 16 > bytes.byteLength) return false;
+      const audioFormat = view.getUint16(body, true);
+      // 0xFFFE (extensible) carries its real format in a sub-format GUID; only plain PCM is read here.
+      return audioFormat === 1 && view.getUint16(body + 14, true) === 16;
+    }
+    offset = body + chunkSize + (chunkSize % 2);
+  }
+  return false;
+}
+
 export interface PcmFormat {
   sampleRate: number;
   /** Defaults to 1 (Speko synthesizes mono). */

@@ -134,8 +134,9 @@ served it. Use `providers` to control the pool the router may use. A
   for each operation, and the same key for retries of it. A key in the
   provider's `headers` is refused, since every call would share it.
 - Without your key, a failed call is not retried by the AI SDK unless the
-  router refused it before admission (a 429, or an error with no
-  `request_id`), since a retry under a fresh key could be charged again. With your key,
+  router refused it before admission (a 429, or a draining task's 503
+  `provider_unavailable`), since a retry under a fresh key could be charged
+  again. With your key,
   the AI SDK retries and the router dedupes; a retry after the router already
   ran it is refused rather than answered with the earlier output. A blank
   key is refused.

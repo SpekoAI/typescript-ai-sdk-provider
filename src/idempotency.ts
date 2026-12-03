@@ -46,15 +46,15 @@ export function withIdempotencyKey(
 
 /**
  * A router refusal that never reached admission, so retrying it cannot charge
- * twice: a 429 (slot or admission refusal), or a router error envelope with
- * no `request_id` (the router assigns one at admission; a draining task, for
- * one, refuses without it).
+ * twice: a 429 (slot or admission refusal), or a draining task's
+ * `503 provider_unavailable` with no `request_id`. Nothing broader: a 500
+ * after the lease expired also lacks a `request_id`, yet the work was billed.
  */
 function refusedBeforeAdmission(error: APICallError): boolean {
   if (error.statusCode === 429) return true;
-  if (error.statusCode === undefined) return false;
-  const body = (error.data as { error?: { request_id?: unknown } } | undefined)?.error;
-  return body !== undefined && (body.request_id === undefined || body.request_id === '');
+  if (error.statusCode !== 503) return false;
+  const body = (error.data as { error?: { code?: unknown; request_id?: unknown } } | undefined)?.error;
+  return body?.code === 'provider_unavailable' && (body.request_id === undefined || body.request_id === '');
 }
 
 /**

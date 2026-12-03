@@ -202,12 +202,9 @@ describe('retries, round 4', () => {
     ).rejects.toMatchObject({ isRetryable: true, statusCode: 503 });
   });
 
-  it('does not retry an unkeyed admitted failure (it has a request_id)', async () => {
+  it('does not retry an unkeyed 500 even without a request_id (lease expired after billing)', async () => {
     const fetch = vi.fn(async () =>
-      Response.json(
-        { error: { code: 'internal', message: 'boom', retryable: true, request_id: 'rreq_1' } },
-        { status: 500 },
-      ),
+      Response.json({ error: { code: 'relay_error', message: 'expired', retryable: true } }, { status: 500 }),
     );
     const provider = createSpeko({ apiKey: 'sk_speko_test', baseURL: 'https://router.test', fetch });
     await expect(

@@ -1,28 +1,39 @@
-import { APICallError, type SharedV4Warning, type TranscriptionModelV4 } from '@ai-sdk/provider';
+import {
+  InvalidArgumentError,
+  type SharedV4Warning,
+  type TranscriptionModelV4,
+} from '@ai-sdk/provider';
 import {
   combineHeaders,
   convertBase64ToUint8Array,
-  extractResponseHeaders,
+  createJsonResponseHandler,
   parseProviderOptions,
-  postToApi,
-  type ResponseHandler,
+  postFormDataToApi,
 } from '@ai-sdk/provider-utils';
-import type {
-  SpekoConstraints,
-  SpekoIntent,
-  SpekoSttOptions,
-  SpekoTranscribeDoneEvent,
-  SpekoTranscribeErrorEvent,
-} from './speko-api-types.js';
+import { z } from 'zod/v4';
+import type { SpekoTranscriptionRequest } from './speko-api-types.js';
 import type { SpekoConfig } from './speko-config.js';
 import { spekoFailedResponseHandler } from './speko-error.js';
-import { parseModelId, type SpekoModelId } from './speko-model-id.js';
+import { parseModelId, routingFor, type SpekoModelId } from './speko-model-id.js';
 import { spekoTranscriptionProviderOptionsSchema } from './speko-options.js';
-import { parsePcmSampleRate, wavDurationInSeconds } from './wav.js';
-
-const DEFAULT_LANGUAGE = 'en';
+import { isWav, wavDurationInSeconds } from './wav.js';
 
 type TranscriptionModelV4DoGenerateResult = Awaited<ReturnType<TranscriptionModelV4['doGenerate']>>;
+
+/** `POST /v1/stt/transcriptions` response (the fields this provider reads). */
+const transcriptionResponseSchema = z.object({
+  text: z.string(),
+  segments: z
+    .array(z.object({ text: z.string(), start_ms: z.number(), end_ms: z.number() }))
+    .optional(),
+  route: z.object({
+    provider: z.string(),
+    model: z.string(),
+    region: z.string(),
+    attempt_id: z.string(),
+  }),
+  usage: z.object({ duration_ms: z.number().optional() }),
+});
 
 export class SpekoTranscriptionModel implements TranscriptionModelV4 {
   readonly specificationVersion = 'v4';
@@ -36,122 +47,110 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
     private readonly config: SpekoConfig,
   ) {}
 
-  private async getArgs({
-    audio,
-    mediaType,
-    providerOptions,
-  }: Parameters<TranscriptionModelV4['doGenerate']>[0]) {
+  private async getArgs({ audio, providerOptions }: Parameters<TranscriptionModelV4['doGenerate']>[0]) {
     const warnings: SharedV4Warning[] = [];
 
-    const parsedId = parseModelId(this.modelId);
     const spekoOptions = await parseProviderOptions({
       provider: 'speko',
       providerOptions,
       schema: spekoTranscriptionProviderOptionsSchema,
     });
 
-    const language = spekoOptions?.language ?? DEFAULT_LANGUAGE;
-    const optimizeFor = spekoOptions?.optimizeFor ?? parsedId.optimizeFor;
-    // A `provider/model` id pins both: the server accepts `provider:model`
-    // entries in the STT allow-list.
-    const pinnedEntry =
-      parsedId.provider !== undefined
-        ? parsedId.model !== undefined
-          ? `${parsedId.provider}:${parsedId.model}`
-          : parsedId.provider
-        : undefined;
-    const allowedProviders =
-      spekoOptions?.providers ?? (pinnedEntry !== undefined ? [pinnedEntry] : undefined);
+    const audioBytes = typeof audio === 'string' ? convertBase64ToUint8Array(audio) : audio;
+    // The router reads the format from the WAV header; anything else is
+    // refused here, before an upload that would be billed and then fail.
+    if (!isWav(audioBytes)) {
+      throw new InvalidArgumentError({
+        argument: 'audio',
+        message: 'Speko transcribes PCM16 WAV audio (RIFF/WAVE). Convert other formats first.',
+      });
+    }
 
-    const intent: SpekoIntent = {
-      language,
-      ...(spekoOptions?.region !== undefined && { region: spekoOptions.region }),
-      ...(optimizeFor !== undefined && { optimizeFor }),
-    };
-    const constraints: SpekoConstraints | undefined =
-      allowedProviders !== undefined ? { allowedProviders: { stt: allowedProviders } } : undefined;
+    const { routing, objectiveIgnored } = routingFor(parseModelId(this.modelId), {
+      ...(spekoOptions?.objective !== undefined && { objective: spekoOptions.objective }),
+      ...(spekoOptions?.providers !== undefined && { providers: spekoOptions.providers }),
+    });
+    if (objectiveIgnored) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'objective',
+        details: 'A provider/model id routes explicitly, so the objective was ignored.',
+      });
+    }
+
     const keywords =
       spekoOptions?.keywords !== undefined && spekoOptions.keywords.length > 0
         ? spekoOptions.keywords
         : undefined;
-    const sttLanguage = spekoOptions?.sttOptions?.language;
-    const sttOptions: SpekoSttOptions | undefined =
-      keywords !== undefined || sttLanguage !== undefined
-        ? {
-            ...(keywords !== undefined && { keywords }),
-            ...(sttLanguage !== undefined && { language: sttLanguage }),
-          }
-        : undefined;
-
-    const requestHeaders: Record<string, string> = {
-      'content-type': mediaType,
-      'x-speko-intent': JSON.stringify(intent),
-      ...(constraints !== undefined && {
-        'x-speko-constraints': JSON.stringify(constraints),
-      }),
-      ...(sttOptions !== undefined && {
-        'x-speko-stt-options': JSON.stringify(sttOptions),
-      }),
+    const request: SpekoTranscriptionRequest = {
+      ...(routing !== undefined && { routing }),
+      ...(spekoOptions?.language !== undefined && { language: spekoOptions.language }),
+      ...(keywords !== undefined && { options: { keywords } }),
     };
 
-    const audioBytes = typeof audio === 'string' ? convertBase64ToUint8Array(audio) : audio;
+    const formData = new FormData();
+    // Part order matters: the router hashes `request`, then `audio`.
+    formData.append(
+      'request',
+      new Blob([JSON.stringify(request)], { type: 'application/json' }),
+      'request.json',
+    );
+    formData.append(
+      'audio',
+      new Blob([audioBytes as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' }),
+      'audio.wav',
+    );
 
-    return {
-      audioBytes,
-      requestHeaders,
-      requestValues: { intent, constraints },
-      language,
-      warnings,
-    };
+    return { formData, request, audioBytes, warnings };
   }
 
   async doGenerate(
     options: Parameters<TranscriptionModelV4['doGenerate']>[0],
   ): Promise<TranscriptionModelV4DoGenerateResult> {
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
-    const { audioBytes, requestHeaders, requestValues, language, warnings } =
-      await this.getArgs(options);
+    const { formData, request, audioBytes, warnings } = await this.getArgs(options);
 
-    const { value: done, responseHeaders } = await postToApi({
-      url: this.config.url({ path: '/v1/transcribe', modelId: this.modelId }),
-      headers: combineHeaders(this.config.headers(), options.headers, requestHeaders),
-      body: {
-        content: audioBytes,
-        values: requestValues,
-      },
+    const { value, responseHeaders } = await postFormDataToApi({
+      url: this.config.url({ path: '/v1/stt/transcriptions', modelId: this.modelId }),
+      headers: combineHeaders(
+        this.config.headers(),
+        { 'idempotency-key': globalThis.crypto.randomUUID() },
+        options.headers,
+      ),
+      formData,
       failedResponseHandler: spekoFailedResponseHandler,
-      successfulResponseHandler: createSseTranscriptionResponseHandler(),
+      successfulResponseHandler: createJsonResponseHandler(transcriptionResponseSchema),
       abortSignal: options.abortSignal,
       fetch: this.config.fetch,
     });
 
-    // The one-shot endpoint reports no per-word timing yet. When the input
-    // container makes the audio duration deterministic (WAV header or raw
-    // PCM with an explicit rate), report it and one whole-transcript segment.
-    const durationInSeconds = audioDurationInSeconds(audioBytes, options.mediaType);
-    const segments =
-      durationInSeconds !== undefined && done.text.length > 0
-        ? [{ text: done.text, startSecond: 0, endSecond: durationInSeconds }]
-        : [];
+    const durationInSeconds =
+      value.usage.duration_ms !== undefined
+        ? value.usage.duration_ms / 1000
+        : wavDurationInSeconds(audioBytes);
 
     return {
-      text: done.text,
-      segments,
-      language: primaryLanguageSubtag(language),
+      text: value.text,
+      segments: (value.segments ?? []).map((segment) => ({
+        text: segment.text,
+        startSecond: segment.start_ms / 1000,
+        endSecond: segment.end_ms / 1000,
+      })),
+      language: request.language !== undefined ? primaryLanguageSubtag(request.language) : undefined,
       durationInSeconds,
       warnings,
       response: {
         timestamp: currentDate,
-        modelId: `${done.provider}/${done.model}`,
+        modelId: `${value.route.provider}/${value.route.model}`,
         headers: responseHeaders,
       },
       providerMetadata: {
         speko: {
-          provider: done.provider,
-          model: done.model,
-          confidence: done.confidence ?? null,
-          failoverCount: done.failoverCount,
-          scoresRunId: done.scoresRunId ?? null,
+          provider: value.route.provider,
+          model: value.route.model,
+          region: value.route.region,
+          attemptId: value.route.attempt_id,
+          requestId: responseHeaders?.['speko-request-id'] ?? null,
         },
       },
     };
@@ -159,147 +158,9 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
 }
 
 /**
- * `/v1/transcribe` responds `200 text/event-stream` and reports terminal
- * failures as an in-stream `error` event. This handler drains the stream,
- * throws on `error`, and resolves with the final `done` payload.
- */
-function createSseTranscriptionResponseHandler(): ResponseHandler<SpekoTranscribeDoneEvent> {
-  return async ({ response, url, requestBodyValues }) => {
-    const responseHeaders = extractResponseHeaders(response);
-    const body = await response.text();
-
-    let done: SpekoTranscribeDoneEvent | undefined;
-    for (const { event, data } of parseSseEvents(body)) {
-      if (event === 'error') {
-        throw new APICallError({
-          message: errorEventMessage(data),
-          url,
-          requestBodyValues,
-          statusCode: response.status,
-          responseHeaders,
-          responseBody: body,
-          isRetryable: false,
-          data,
-        });
-      }
-      if (event === 'done') {
-        const parsed = parseDoneEvent(data);
-        if (parsed === undefined) {
-          throw new APICallError({
-            message: 'Speko transcription stream sent a malformed done event',
-            url,
-            requestBodyValues,
-            statusCode: response.status,
-            responseHeaders,
-            responseBody: body,
-            isRetryable: false,
-            data,
-          });
-        }
-        done = parsed;
-      }
-    }
-
-    if (done === undefined) {
-      throw new APICallError({
-        message: 'Speko transcription stream ended without a done event',
-        url,
-        requestBodyValues,
-        statusCode: response.status,
-        responseHeaders,
-        responseBody: body,
-        isRetryable: true,
-      });
-    }
-
-    return { value: done, rawValue: body, responseHeaders };
-  };
-}
-
-/**
- * Structurally validates a `done` SSE payload so a malformed server
- * response surfaces as `APICallError`, not a downstream `TypeError`.
- */
-function parseDoneEvent(data: unknown): SpekoTranscribeDoneEvent | undefined {
-  if (typeof data !== 'object' || data === null) return undefined;
-  const record = data as Record<string, unknown>;
-  if (typeof record['text'] !== 'string') return undefined;
-  return {
-    text: record['text'],
-    provider: typeof record['provider'] === 'string' ? record['provider'] : 'unknown',
-    model: typeof record['model'] === 'string' ? record['model'] : 'unknown',
-    confidence:
-      typeof record['confidence'] === 'number' && Number.isFinite(record['confidence'])
-        ? record['confidence']
-        : null,
-    failoverCount:
-      typeof record['failoverCount'] === 'number' && Number.isFinite(record['failoverCount'])
-        ? record['failoverCount']
-        : 0,
-    scoresRunId: typeof record['scoresRunId'] === 'string' ? record['scoresRunId'] : null,
-  };
-}
-
-function errorEventMessage(data: unknown): string {
-  if (typeof data === 'object' && data !== null) {
-    const error = (data as SpekoTranscribeErrorEvent).error;
-    if (typeof error === 'string' && error.length > 0) return error;
-  }
-  if (typeof data === 'string' && data.length > 0) return data;
-  return 'Speko transcription failed';
-}
-
-function parseSseEvents(body: string): Array<{ event: string; data: unknown }> {
-  const events: Array<{ event: string; data: unknown }> = [];
-
-  for (const block of body.split(/\n\n|\r\n\r\n/)) {
-    if (!block.trim()) continue;
-
-    let event = 'message';
-    const dataLines: string[] = [];
-    for (const line of block.split(/\r?\n/)) {
-      if (line.startsWith('event:')) {
-        event = line.slice('event:'.length).trim();
-      } else if (line.startsWith('data:')) {
-        dataLines.push(line.slice('data:'.length).trimStart());
-      }
-    }
-
-    const rawData = dataLines.join('\n');
-    let data: unknown = rawData;
-    try {
-      data = JSON.parse(rawData);
-    } catch {
-      // Keep non-JSON SSE payloads as strings.
-    }
-    events.push({ event, data });
-  }
-
-  return events;
-}
-
-function audioDurationInSeconds(audio: Uint8Array, mediaType: string): number | undefined {
-  const normalized = mediaType.trim().toLowerCase();
-  if (
-    normalized.startsWith('audio/wav') ||
-    normalized.startsWith('audio/wave') ||
-    normalized.startsWith('audio/x-wav') ||
-    normalized.startsWith('audio/vnd.wave')
-  ) {
-    return wavDurationInSeconds(audio);
-  }
-  const pcmRate = parsePcmSampleRate(mediaType);
-  if (pcmRate !== undefined) {
-    // Raw s16le mono PCM: 2 bytes per sample.
-    return audio.byteLength / (pcmRate * 2);
-  }
-  return undefined;
-}
-
-/**
  * `es-MX` -> `es`. The V4 result wants an ISO 639-1 (two-letter) code;
- * the server also accepts three-letter (ISO 639-2/3) primary subtags,
- * which have no V4 representation, so those report `undefined`.
+ * three-letter primary subtags have no V4 representation and report
+ * `undefined`.
  */
 function primaryLanguageSubtag(language: string): string | undefined {
   const dashIndex = language.indexOf('-');

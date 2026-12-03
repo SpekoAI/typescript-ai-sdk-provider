@@ -1,0 +1,62 @@
+# Migrating to @spekoai/ai-sdk-provider 1.0
+
+1.0 calls the Speko router of the new platform. Until the platform swap it is
+published under the npm dist-tag `next`:
+
+```sh
+npm install @spekoai/ai-sdk-provider@next
+```
+
+## Host and key
+
+| 0.x | 1.0 |
+| --- | --- |
+| `baseURL` defaulted to `https://api.speko.dev` | `baseURL` is the router host, from the option or `SPEKO_ROUTER_URL`; required, no default |
+| any `SPEKO_API_KEY` | the key must start with `sk_speko_` (created in the new console) |
+
+A missing host throws `LoadSettingError`, and a missing or legacy key throws
+`LoadAPIKeyError`, before any request.
+
+## Speech
+
+`POST /v1/synthesize` became `POST /v1/tts/speech`.
+
+| 0.x | 1.0 |
+| --- | --- |
+| `speed` | ignored with a warning; use `providerOptions.speko.providerOptions`, e.g. `{ cartesia: { speed: 1.1 } }` or `{ elevenlabs: { speed: 1.1 } }` |
+| `instructions` | ignored with a warning |
+| sample rate chosen by the provider | you choose it: `providerOptions.speko.sampleRate` (default 24000) |
+| `providerOptions.speko.model` | use a `provider/model` model id |
+| `providerOptions.speko.spokenForm` | removed; for Cartesia, `{ cartesia: { normalization: 'auto' } }` is the closest setting |
+| `language` defaulted to `en` | omitted means English on the router |
+
+## Transcription
+
+`POST /v1/transcribe` (raw body, `X-Speko-*` headers, SSE response) became
+`POST /v1/stt/transcriptions` (multipart `request` then `audio`, JSON response).
+
+- Audio must be PCM16 WAV. Other formats are refused before the request with
+  `InvalidArgumentError`; convert them first.
+- `providerOptions.speko.sttOptions` is removed; use `language`.
+- `segments` come from the router with real timings; `durationInSeconds` is
+  the billed duration.
+
+## Routing options
+
+| 0.x | 1.0 |
+| --- | --- |
+| `optimizeFor: 'balanced' \| 'accuracy' \| 'latency' \| 'cost'` | `objective: 'balanced' \| 'quality' \| 'latency' \| 'cost'` |
+| `auto-quality` meant `accuracy` | `auto-quality` means `quality` |
+| `region` | removed: the router picks its own region and reports it |
+| `providers` | unchanged: auto routing among these providers |
+| `provider/model` id | explicit routing to that provider and model; an `objective` is ignored with a warning |
+
+## Metadata and errors
+
+`providerMetadata.speko` is `{ provider, model, region, requestId, characters,
+sampleRate, outputFormat }` for speech and `{ provider, model, region,
+attemptId, requestId }` for transcription. `failoverCount`, `scoresRunId` and
+`confidence` are gone.
+
+Errors are `APICallError` with the message `<message> (<code>): <hint>` and
+`isRetryable` from the router's `retryable`.

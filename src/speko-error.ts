@@ -2,17 +2,25 @@ import { createJsonErrorResponseHandler } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 
 /**
- * Error body returned by the Speko API, e.g.
- * `{"error":"No STT provider available for language=xx","code":"NO_PROVIDER_AVAILABLE"}`.
+ * The router's error envelope, e.g.
+ * `{"error":{"code":"insufficient_credit","message":"…","hint":"…","retryable":false,"request_id":"…"}}`.
  */
 export const spekoErrorDataSchema = z.object({
-  error: z.string(),
-  code: z.string().optional(),
+  error: z.object({
+    code: z.string(),
+    message: z.string(),
+    hint: z.string().optional(),
+    retryable: z.boolean().optional(),
+    request_id: z.string().optional(),
+  }),
 });
 
 export type SpekoErrorData = z.infer<typeof spekoErrorDataSchema>;
 
 export const spekoFailedResponseHandler = createJsonErrorResponseHandler({
   errorSchema: spekoErrorDataSchema,
-  errorToMessage: (data) => data.error,
+  errorToMessage: ({ error }) =>
+    `${error.message} (${error.code})${error.hint ? `: ${error.hint}` : ''}`,
+  isRetryable: (response, data) =>
+    data?.error.retryable ?? (response.status === 429 || response.status >= 500),
 });

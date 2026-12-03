@@ -1,36 +1,67 @@
 import { describe, expect, it } from 'vitest';
-import { parseModelId } from '../src/speko-model-id.js';
+import { parseModelId, routingFor } from '../src/speko-model-id.js';
 
 describe('parseModelId', () => {
-  it('maps auto to the router default (no forced preset)', () => {
+  it('maps auto to the router default', () => {
     expect(parseModelId('auto')).toEqual({});
   });
 
-  it('maps auto-* presets to optimizeFor values', () => {
-    expect(parseModelId('auto-fast')).toEqual({ optimizeFor: 'latency' });
-    expect(parseModelId('auto-quality')).toEqual({ optimizeFor: 'accuracy' });
-    expect(parseModelId('auto-cheap')).toEqual({ optimizeFor: 'cost' });
+  it('maps auto-* presets to router objectives', () => {
+    expect(parseModelId('auto-fast')).toEqual({ objective: 'latency' });
+    expect(parseModelId('auto-quality')).toEqual({ objective: 'quality' });
+    expect(parseModelId('auto-cheap')).toEqual({ objective: 'cost' });
   });
 
   it('treats a bare id as a provider pin', () => {
     expect(parseModelId('deepgram')).toEqual({ provider: 'deepgram' });
   });
 
-  it('splits provider/model pins', () => {
+  it('splits provider/model pins, keeping slashes inside the model', () => {
     expect(parseModelId('elevenlabs/eleven_multilingual_v2')).toEqual({
       provider: 'elevenlabs',
       model: 'eleven_multilingual_v2',
     });
-  });
-
-  it('keeps slashes inside the model part', () => {
-    expect(parseModelId('openai/tts-1/hd')).toEqual({
-      provider: 'openai',
-      model: 'tts-1/hd',
-    });
+    expect(parseModelId('together/meta-llama/x')).toEqual({ provider: 'together', model: 'meta-llama/x' });
   });
 
   it('ignores an empty model part', () => {
     expect(parseModelId('deepgram/')).toEqual({ provider: 'deepgram' });
+  });
+});
+
+describe('routingFor', () => {
+  it('omits routing for plain auto', () => {
+    expect(routingFor(parseModelId('auto')).routing).toBeUndefined();
+  });
+
+  it('sends an auto objective', () => {
+    expect(routingFor(parseModelId('auto-fast')).routing).toEqual({ mode: 'auto', objective: 'latency' });
+  });
+
+  it('restricts auto routing to a pinned provider', () => {
+    expect(routingFor(parseModelId('deepgram')).routing).toEqual({
+      mode: 'auto',
+      allow_providers: ['deepgram'],
+    });
+  });
+
+  it('routes provider/model explicitly, with no auto fields', () => {
+    expect(routingFor(parseModelId('deepgram/nova-3')).routing).toEqual({
+      mode: 'explicit',
+      provider: 'deepgram',
+      model: 'nova-3',
+    });
+  });
+
+  it('reports an objective an explicit route cannot take', () => {
+    expect(routingFor(parseModelId('deepgram/nova-3'), { objective: 'cost' }).objectiveIgnored).toBe(true);
+  });
+
+  it('lets providers override the model id pin', () => {
+    expect(routingFor(parseModelId('deepgram/nova-3'), { providers: ['a', 'b'], objective: 'cost' }).routing).toEqual({
+      mode: 'auto',
+      objective: 'cost',
+      allow_providers: ['a', 'b'],
+    });
   });
 });

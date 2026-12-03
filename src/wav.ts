@@ -1,21 +1,17 @@
 /**
  * Minimal WAV (RIFF) helpers.
  *
- * Speko's `/v1/synthesize` returns RAW PCM (s16le, mono, `audio/pcm;rate=N`).
- * AI SDK consumers expect a playable container, so the speech model wraps
- * the PCM into a WAV file. The transcription model uses the header parser
- * to derive `durationInSeconds` from WAV input deterministically.
+ * The router's `/v1/tts/speech` returns raw PCM in the format the request
+ * asked for (s16le mono here). AI SDK consumers expect a playable container,
+ * so the speech model wraps the PCM into a WAV file. The transcription model
+ * accepts WAV only and reads its duration from the header.
  */
 
 const RIFF_HEADER_BYTES = 44;
 
-/** Parses the sample rate out of a `audio/pcm;rate=24000` content type. */
-export function parsePcmSampleRate(contentType: string | undefined): number | undefined {
-  if (!contentType) return undefined;
-  const match = /^audio\/pcm\s*;\s*rate=(\d+)/i.exec(contentType.trim());
-  if (!match?.[1]) return undefined;
-  const rate = Number(match[1]);
-  return Number.isFinite(rate) && rate > 0 ? rate : undefined;
+/** A RIFF/WAVE header: bytes 0-3 `RIFF`, 8-11 `WAVE`. */
+export function isWav(bytes: Uint8Array): boolean {
+  return bytes.byteLength >= 12 && readAscii(bytes, 0, 4) === 'RIFF' && readAscii(bytes, 8, 4) === 'WAVE';
 }
 
 export interface PcmFormat {

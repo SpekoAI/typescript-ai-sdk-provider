@@ -15,24 +15,26 @@ Implements the AI SDK provider specification v4 (`SpeechModelV4` +
 ## Install
 
 ```sh
-npm install @spekoai/ai-sdk-provider ai
+npm install @spekoai/ai-sdk-provider@next ai
 ```
 
 ## Setup
 
-Get an API key at [platform.speko.dev](https://platform.speko.dev/agents/keys)
-and set it as `SPEKO_API_KEY`, or pass it explicitly:
+1.x calls the Speko router. Set the router host and an API key (`sk_speko_...`,
+created in the Speko console), or pass them explicitly. There is no default
+host.
 
 ```ts
 import { createSpeko } from '@spekoai/ai-sdk-provider';
 
 const speko = createSpeko({
   apiKey: process.env.SPEKO_API_KEY,
-  // baseURL: 'https://api.speko.dev',
+  baseURL: process.env.SPEKO_ROUTER_URL,
 });
 ```
 
-The default instance reads `SPEKO_API_KEY` from the environment:
+The default instance reads `SPEKO_API_KEY` and `SPEKO_ROUTER_URL` from the
+environment:
 
 ```ts
 import { speko } from '@spekoai/ai-sdk-provider';
@@ -49,16 +51,16 @@ const { audio } = await generateSpeech({
   text: 'Welcome to Speko.',
   voice: 'QtY3JBOUKEB5xzrRfOKc', // optional, provider-specific
   providerOptions: {
-    speko: { language: 'en', optimizeFor: 'latency' },
+    speko: { language: 'en', objective: 'latency' },
   },
 });
 
-// audio.uint8Array - WAV bytes (Speko synthesizes raw PCM; this provider
-// wraps it into a WAV container at the routed provider's sample rate).
+// audio.uint8Array - WAV bytes. The router returns raw 16-bit mono PCM at
+// the requested sample rate (24 kHz unless providerOptions.speko.sampleRate);
+// this provider wraps it in a WAV container.
 ```
 
 Pass `outputFormat: 'pcm'` to receive the raw s16le mono PCM instead of WAV.
-The sample rate is reported in `providerMetadata.speko.sampleRate`.
 
 ## Transcription
 
@@ -69,7 +71,7 @@ import { readFile } from 'node:fs/promises';
 
 const result = await transcribe({
   model: speko.transcription('auto'),
-  audio: await readFile('call.wav'),
+  audio: await readFile('call.wav'), // PCM16 WAV only
   providerOptions: {
     speko: {
       language: 'es-MX',
@@ -80,7 +82,7 @@ const result = await transcribe({
 
 console.log(result.text);
 console.log(result.providerMetadata.speko);
-// { provider: 'deepgram', model: 'nova-3', confidence: 0.93, failoverCount: 0, scoresRunId: '...' }
+// { provider: 'deepgram', model: 'nova-3', region: '...', attemptId: '...', requestId: '...' }
 ```
 
 ## Model ids
@@ -89,12 +91,12 @@ The model id selects a routing strategy, not a single model:
 
 | Model id | Behavior |
 | --- | --- |
-| `auto` | Router default for your organization's routing policy |
-| `auto-fast` | Bias toward latency |
-| `auto-quality` | Bias toward accuracy/quality |
-| `auto-cheap` | Bias toward cost |
-| `deepgram` | Pin routing and failover to one upstream provider |
-| `elevenlabs/eleven_multilingual_v2` | Pin the provider and request a specific upstream model |
+| `auto` | The router picks (objective `balanced`) |
+| `auto-fast` | Objective `latency` |
+| `auto-quality` | Objective `quality` |
+| `auto-cheap` | Objective `cost` |
+| `deepgram` | Auto routing among that provider's models only |
+| `elevenlabs/eleven_multilingual_v2` | Explicit routing to that provider and model |
 
 ```ts
 speko.transcription('auto-quality');
@@ -108,36 +110,35 @@ control the router, not one model.
 
 | Option | Applies to | Description |
 | --- | --- | --- |
-| `language` | both | BCP-47 language tag, e.g. `en`, `es-MX`. Routing is language-aware. Defaults to `en` |
-| `region` | both | Region to rank providers in, e.g. `us-east4`, `eu-west1` |
-| `optimizeFor` | both | `balanced` \| `accuracy` \| `latency` \| `cost`; overrides the model id preset |
-| `providers` | both | Restrict routing AND failover to these upstream providers |
-| `keywords` | transcription | Domain keywords forwarded to the routed STT provider |
-| `model` | speech | Upstream model override, e.g. `sonic-3.6` |
-| `spokenForm` | speech | Deterministic spoken-form normalization before synthesis |
+| `language` | both | BCP-47 language tag, e.g. `en`, `es-MX`. Omitted means English for speech |
+| `objective` | both | `balanced` \| `quality` \| `latency` \| `cost`; overrides the model id preset |
+| `providers` | both | Auto routing among these providers only; overrides a provider in the model id |
+| `keywords` | transcription | Vocabulary-biasing terms; a model that cannot honour them refuses |
+| `sampleRate` | speech | Output sample rate in Hz, 8000 to 192000. Default 24000 |
+| `providerOptions` | speech | The vendor's own settings by provider, e.g. `{ cartesia: { speed: 1.1 } }` |
 
 ## Failover
 
-Failover is handled server-side by Speko: if the routed provider errors or
-degrades, the request is retried against the next-ranked provider before
-the call returns. The number of failovers taken is reported in
-`providerMetadata.speko.failoverCount`. Use `providers` to control the pool
-the router (and its failover) may use.
+In auto mode the router may fall back to another candidate before the call
+returns; `providerMetadata.speko` names the provider, model and attempt that
+served it. Use `providers` to control the pool the router may use. A
+`provider/model` id routes explicitly and does not fall back.
 
 ## Notes
 
-- The one-shot transcription endpoint does not report per-word timing yet:
-  when the input duration is deterministic (WAV or raw PCM input) the
-  provider reports `durationInSeconds` and a single whole-transcript
-  segment; otherwise `segments` is empty and `durationInSeconds` is
-  undefined.
+- Transcription takes PCM16 WAV only; other input is refused before the
+  request. `segments` are the router's, in seconds; `durationInSeconds` is
+  the billed duration.
+- Speech `speed` and `instructions` have no router field: they are ignored
+  with a warning. Pass vendor settings through `providerOptions.speko.providerOptions`.
+- Every request carries a fresh `Idempotency-Key`; pass your own in
+  `headers` to make a retry safe.
 - `languageModel`, `embeddingModel`, and `imageModel` throw
   `NoSuchModelError` - Speko is a voice platform.
 
 ## Links
 
 - [Speko documentation](https://docs.speko.dev)
-- [Dashboard and API keys](https://platform.speko.dev)
 - [TypeScript SDK](https://github.com/SpekoAI/typescript-sdk) (`@spekoai/sdk`)
 
 ## License

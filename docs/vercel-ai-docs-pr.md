@@ -60,9 +60,9 @@ contains speech and transcription model support for the Speko API.
 
 ## Authentication
 
-Set `SPEKO_API_KEY` in your environment or pass `apiKey` when creating the
-provider. Get your API key from the
-[Speko dashboard](https://platform.speko.dev/agents/keys).
+Set `SPEKO_API_KEY` (an `sk_speko_` key from the Speko console) and
+`SPEKO_ROUTER_URL` in your environment, or pass `apiKey` and `baseURL` when
+creating the provider.
 
 ## Example
 
@@ -97,14 +97,14 @@ import { createSpeko } from '@spekoai/ai-sdk-provider';
 
 const speko = createSpeko({
   apiKey: process.env.SPEKO_API_KEY,
-  baseURL: 'https://api.speko.dev',
+  baseURL: process.env.SPEKO_ROUTER_URL,
 });
 ```
 
 Options:
 
-- `apiKey`: override `SPEKO_API_KEY`.
-- `baseURL`: custom API base URL.
+- `apiKey`: override `SPEKO_API_KEY` (`sk_speko_...`).
+- `baseURL`: the Speko router host; overrides `SPEKO_ROUTER_URL`. Required.
 - `headers`: additional request headers.
 - `fetch`: custom fetch implementation.
 
@@ -120,7 +120,7 @@ const { text } = await transcribe({
   providerOptions: {
     speko: {
       language: 'es-MX',
-      optimizeFor: 'accuracy',
+      objective: 'quality',
       providers: ['deepgram', 'assemblyai'],
       keywords: ['Speko', 'Vercel'],
     },
@@ -130,22 +130,20 @@ const { text } = await transcribe({
 
 Available options:
 
-- `language` - BCP-47 language tag (e.g. `en`, `es-MX`). Speko's routing is
-  language-aware. Defaults to `en`.
-- `region` - Region to rank providers in (e.g. `us-east4`).
-- `optimizeFor` - `balanced` | `accuracy` | `latency` | `cost`. Overrides
+- `language` - BCP-47 language tag (e.g. `en`, `es-MX`). Routing is
+  language-aware.
+- `objective` - `balanced` | `quality` | `latency` | `cost`. Overrides
   the preset implied by the model id.
-- `providers` - Restrict routing AND failover to these upstream providers.
-- `keywords` - Transcription only: domain keywords forwarded to the routed
-  STT provider.
-- `model` - Speech only: upstream model override (e.g. `sonic-2`).
-- `spokenForm` - Speech only: deterministic spoken-form normalization
-  (markdown/URL strip, number spell-out) before synthesis.
+- `providers` - Auto routing among these providers only.
+- `keywords` - Transcription only: vocabulary-biasing terms.
+- `sampleRate` - Speech only: output sample rate in Hz (default 24000).
+- `providerOptions` - Speech only: the vendor's own settings by provider,
+  e.g. `{ cartesia: { speed: 1.1 } }`.
 
 Every result reports which provider actually served it under
-`providerMetadata.speko` (`provider`, `model`, `failoverCount`, and more).
+`providerMetadata.speko` (`provider`, `model`, `region`, `requestId`).
 
-Speech responses are WAV (Speko synthesizes raw PCM, which the provider
-wraps at the routed provider's sample rate); pass `outputFormat: 'pcm'` for
-the raw s16le audio.
+Speech responses are WAV (the router returns raw 16-bit mono PCM at the
+requested sample rate, which the provider wraps); pass `outputFormat: 'pcm'`
+for the raw audio. Transcription takes PCM16 WAV.
 ````

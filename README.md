@@ -133,11 +133,11 @@ served it. Use `providers` to control the pool the router may use. A
   `headers`, otherwise a fresh one. One key is one operation: use a new key
   for each operation, and the same key for retries of it. A key in the
   provider's `headers` is refused, since every call would share it.
-- Without your key, a send that fails with no response (it may have reached
-  the router) is not retried by the AI SDK, so it cannot be charged twice.
-  With your key, the AI SDK retries and the router dedupes; a retry after the
-  router already ran it is refused rather than answered with the earlier
-  output.
+- Without your key, a failed call is not retried by the AI SDK (except a
+  429), since a retry under a fresh key could be charged again. With your key,
+  the AI SDK retries and the router dedupes; a retry after the router already
+  ran it is refused rather than answered with the earlier output. A blank
+  key is refused.
 - `languageModel`, `embeddingModel`, and `imageModel` throw
   `NoSuchModelError` - Speko is a voice platform.
 

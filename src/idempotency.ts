@@ -21,6 +21,16 @@ export function withIdempotencyKey(
   }
   const headers: Record<string, string | undefined> = {};
   let key: string | undefined;
+  for (const [name, value] of Object.entries(callHeaders ?? {})) {
+    // A blank call key is a missing operation id, not "mint one": a fresh key
+    // would let a retry of the same operation be charged again.
+    if (isKeyHeader(name) && value !== undefined && value.trim() === '') {
+      throw new InvalidArgumentError({
+        argument: 'headers',
+        message: 'Idempotency-Key is blank. Pass the operation id, or leave the header out to get a fresh key.',
+      });
+    }
+  }
   for (const set of [providerHeaders, callHeaders ?? {}]) {
     for (const [name, value] of Object.entries(set)) {
       if (isKeyHeader(name)) {
@@ -35,17 +45,23 @@ export function withIdempotencyKey(
 }
 
 /**
- * A send that failed with no response may still have reached the router. The
- * AI SDK would retry it by calling the model again, with a fresh key, and the
- * router could run and charge both. Without a caller's key, such a failure is
- * made non-retryable; with one, the retry reuses it and the router dedupes.
+ * The AI SDK retries a retryable failure by calling the model again, which
+ * mints a fresh key, so the router cannot tell it from a new operation and may
+ * charge both (a lost response, or a 5xx after the work was billed). Without a
+ * caller's key such a failure (other than a 429) is non-retryable; with one, the retry
+ * reuses it and the router dedupes.
  */
 export function noRetryAfterUnkeyedSend(error: unknown, generated: boolean): unknown {
-  if (generated && APICallError.isInstance(error) && error.isRetryable && error.statusCode === undefined) {
+  // A 429 is refused before admission, so retrying it cannot charge twice.
+  if (generated && APICallError.isInstance(error) && error.isRetryable && error.statusCode !== 429) {
     return new APICallError({
-      message: `${error.message} The request may have reached the router, so it is not retried automatically. Pass an Idempotency-Key header per call to make retries safe.`,
+      message: `${error.message} Not retried automatically: without an Idempotency-Key a retry could be charged again. Pass one per call to allow retries.`,
       url: error.url,
       requestBodyValues: error.requestBodyValues,
+      ...(error.statusCode !== undefined && { statusCode: error.statusCode }),
+      ...(error.responseHeaders !== undefined && { responseHeaders: error.responseHeaders }),
+      ...(error.responseBody !== undefined && { responseBody: error.responseBody }),
+      ...(error.data !== undefined && { data: error.data }),
       cause: error,
       isRetryable: false,
     });

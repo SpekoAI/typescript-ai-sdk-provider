@@ -94,7 +94,7 @@ export function createSpeko(options: SpekoProviderSettings = {}): SpekoProvider 
         environmentVariableName: 'SPEKO_ROUTER_URL',
         settingName: 'baseURL',
         description: 'Speko router host',
-      }),
+      }).trim(),
     );
     let parsed: URL | undefined;
     try {

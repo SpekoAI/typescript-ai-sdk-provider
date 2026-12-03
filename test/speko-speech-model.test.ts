@@ -179,9 +179,11 @@ describe('SpekoSpeechModel.doGenerate', () => {
     });
   });
 
-  it('marks a retryable router error as retryable', async () => {
+  it('marks a retryable router error as retryable when the call has its own key', async () => {
     const { model } = createModel('auto', () => errorResponse(409, 'request_in_progress', true));
-    await expect(model.doGenerate({ text: 'hi', providerOptions: {} })).rejects.toSatisfy(
+    await expect(
+      model.doGenerate({ text: 'hi', providerOptions: {}, headers: { 'Idempotency-Key': 'op-1' } }),
+    ).rejects.toSatisfy(
       (error: unknown) => APICallError.isInstance(error) && error.isRetryable === true,
     );
   });

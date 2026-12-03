@@ -163,3 +163,27 @@ describe('router host and idempotency key', () => {
     ).rejects.toThrow(/absolute http/);
   });
 });
+
+describe('retries and keys, round 3', () => {
+  it('makes an unkeyed 5xx non-retryable and keeps a keyed one retryable', async () => {
+    const fail = () =>
+      Response.json({ error: { code: 'internal', message: 'boom', retryable: true } }, { status: 500 });
+    const fetch = vi.fn(async () => fail());
+    const provider = createSpeko({ apiKey: 'sk_speko_test', baseURL: 'https://router.test', fetch });
+    await expect(
+      provider.speech('auto').doGenerate({ text: 'hi', providerOptions: {} }),
+    ).rejects.toMatchObject({ isRetryable: false, statusCode: 500 });
+    await expect(
+      provider.speech('auto').doGenerate({ text: 'hi', providerOptions: {}, headers: { 'Idempotency-Key': 'op-1' } }),
+    ).rejects.toMatchObject({ isRetryable: true });
+  });
+
+  it('refuses a blank per-call key before any request', async () => {
+    const fetch = vi.fn();
+    const provider = createSpeko({ apiKey: 'sk_speko_test', baseURL: 'https://router.test', fetch });
+    await expect(
+      provider.speech('auto').doGenerate({ text: 'hi', providerOptions: {}, headers: { 'Idempotency-Key': ' ' } }),
+    ).rejects.toThrow(/blank/);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});

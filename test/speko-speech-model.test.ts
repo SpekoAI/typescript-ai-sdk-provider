@@ -29,15 +29,24 @@ function createFetchMock(response: () => Response): {
   return { fetch: fetchMock as typeof globalThis.fetch, requests };
 }
 
+function errorResponse(status: number, code: string, retryable: boolean): Response {
+  return Response.json(
+    { error: { code, message: 'Refused', hint: 'Do the thing', retryable, request_id: 'req_1' } },
+    { status },
+  );
+}
+
 function pcmResponse(headers: Record<string, string> = {}): Response {
   return new Response(PCM, {
     status: 200,
     headers: {
-      'content-type': 'audio/pcm;rate=24000',
-      'x-speko-provider': 'elevenlabs',
-      'x-speko-model': 'eleven_flash_v2_5',
-      'x-speko-failover-count': '0',
-      'x-speko-scores-run-id': 'run_123',
+      'content-type': 'application/octet-stream',
+      'speko-provider': 'cartesia',
+      'speko-model': 'sonic-3.6',
+      'speko-region': 'us-east-1',
+      'speko-request-id': 'req_9',
+      'speko-attempt-id': 'att_9',
+      'speko-usage-characters': '17',
       ...headers,
     },
   });
@@ -45,208 +54,137 @@ function pcmResponse(headers: Record<string, string> = {}): Response {
 
 function createModel(modelId = 'auto', response: () => Response = pcmResponse) {
   const { fetch, requests } = createFetchMock(response);
-  const provider = createSpeko({ apiKey: 'sk_test_key', fetch });
+  const provider = createSpeko({ apiKey: 'sk_speko_test', baseURL: 'https://router.test', fetch });
   return { model: provider.speech(modelId), requests };
 }
 
 describe('SpekoSpeechModel.doGenerate', () => {
-  it('posts to /v1/synthesize with auth and maps the request body', async () => {
+  it('posts the router speech body with auth and an idempotency key', async () => {
     const { model, requests } = createModel();
 
     const result = await model.doGenerate({
       text: 'Welcome to Speko.',
       voice: 'QtY3JBOUKEB5xzrRfOKc',
-      speed: 1.2,
-      instructions: 'Speak warmly.',
       language: 'en',
       providerOptions: {},
     });
 
     expect(requests).toHaveLength(1);
     const request = requests[0];
-    expect(request?.url).toBe('https://api.speko.dev/v1/synthesize');
+    expect(request?.url).toBe('https://router.test/v1/tts/speech');
     expect(request?.method).toBe('POST');
-    expect(request?.headers.get('authorization')).toBe('Bearer sk_test_key');
+    expect(request?.headers.get('authorization')).toBe('Bearer sk_speko_test');
+    expect(request?.headers.get('idempotency-key')).toMatch(/^[0-9a-f-]{36}$/);
     expect(request?.headers.get('user-agent')).toContain('@spekoai/ai-sdk-provider/');
     expect(request?.body).toEqual({
-      text: 'Welcome to Speko.',
-      intent: { language: 'en' },
+      input: 'Welcome to Speko.',
+      audio: { encoding: 'pcm_s16le', sample_rate_hz: 24000, channels: 1 },
       voice: 'QtY3JBOUKEB5xzrRfOKc',
+      language: 'en',
+    });
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('wraps the PCM as WAV at the requested sample rate and reports the route', async () => {
+    const { model } = createModel();
+
+    const result = await model.doGenerate({
+      text: 'hi',
+      providerOptions: { speko: { sampleRate: 16000 } },
+    });
+
+    const audio = result.audio as Uint8Array;
+    expect(new TextDecoder().decode(audio.slice(0, 4))).toBe('RIFF');
+    expect(new DataView(audio.buffer).getUint32(24, true)).toBe(16000);
+    expect(audio.slice(44)).toEqual(PCM);
+    expect(result.response.modelId).toBe('cartesia/sonic-3.6');
+    expect(result.providerMetadata?.['speko']).toEqual({
+      provider: 'cartesia',
+      model: 'sonic-3.6',
+      region: 'us-east-1',
+      attemptId: 'att_9',
+      requestId: 'req_9',
+      characters: 17,
+      sampleRate: 16000,
+      outputFormat: 'wav',
+    });
+  });
+
+  it('returns raw PCM for outputFormat pcm', async () => {
+    const { model } = createModel();
+    const result = await model.doGenerate({ text: 'hi', outputFormat: 'pcm', providerOptions: {} });
+    expect(result.audio).toEqual(PCM);
+  });
+
+  it('maps model id, objective, providers and vendor settings onto routing and options', async () => {
+    const { model, requests } = createModel('auto-cheap');
+
+    await model.doGenerate({
+      text: 'hi',
+      providerOptions: {
+        speko: { providers: ['cartesia'], providerOptions: { cartesia: { speed: 1.1 } } },
+      },
+    });
+
+    expect(requests[0]?.body).toMatchObject({
+      routing: { mode: 'auto', objective: 'cost', allow_providers: ['cartesia'] },
+      options: { provider_options: { cartesia: { speed: 1.1 } } },
+    });
+  });
+
+  it('routes a provider/model id explicitly', async () => {
+    const { model, requests } = createModel('cartesia/sonic-3.6');
+    await model.doGenerate({ text: 'hi', providerOptions: {} });
+    expect(requests[0]?.body).toMatchObject({
+      routing: { mode: 'explicit', provider: 'cartesia', model: 'sonic-3.6' },
+    });
+  });
+
+  it('warns on settings the router has no field for, and omits them', async () => {
+    const { model, requests } = createModel();
+
+    const result = await model.doGenerate({
+      text: 'hi',
       speed: 1.2,
-      instructions: 'Speak warmly.',
-    });
-    expect(result.warnings).toEqual([]);
-  });
-
-  it('wraps the raw PCM into a WAV container with the reported sample rate', async () => {
-    const { model } = createModel();
-
-    const result = await model.doGenerate({ text: 'hi', providerOptions: {} });
-
-    const audio = result.audio as Uint8Array;
-    const view = new DataView(audio.buffer, audio.byteOffset, audio.byteLength);
-    expect(audio.byteLength).toBe(44 + PCM.byteLength);
-    expect(String.fromCharCode(...audio.slice(0, 4))).toBe('RIFF');
-    expect(String.fromCharCode(...audio.slice(8, 12))).toBe('WAVE');
-    expect(view.getUint16(22, true)).toBe(1); // mono
-    expect(view.getUint32(24, true)).toBe(24000); // sample rate from content-type
-    expect(view.getUint16(34, true)).toBe(16); // s16le
-    expect(view.getUint32(40, true)).toBe(PCM.byteLength);
-    expect([...audio.slice(44)]).toEqual([...PCM]);
-  });
-
-  it('honors a 48 kHz content type', async () => {
-    const { model } = createModel('auto', () =>
-      pcmResponse({ 'content-type': 'audio/pcm;rate=48000' }),
-    );
-
-    const result = await model.doGenerate({ text: 'hi', providerOptions: {} });
-
-    const audio = result.audio as Uint8Array;
-    const view = new DataView(audio.buffer, audio.byteOffset, audio.byteLength);
-    expect(view.getUint32(24, true)).toBe(48000);
-    expect(view.getUint32(28, true)).toBe(96000);
-  });
-
-  it('returns raw PCM when outputFormat is pcm', async () => {
-    const { model } = createModel();
-
-    const result = await model.doGenerate({
-      text: 'hi',
-      outputFormat: 'pcm',
-      providerOptions: {},
-    });
-
-    expect([...(result.audio as Uint8Array)]).toEqual([...PCM]);
-    expect(result.warnings).toEqual([]);
-  });
-
-  it('warns on unsupported output formats and falls back to WAV', async () => {
-    const { model } = createModel();
-
-    const result = await model.doGenerate({
-      text: 'hi',
+      instructions: 'Warmly.',
+      language: 'auto',
       outputFormat: 'mp3',
       providerOptions: {},
     });
 
-    expect(result.warnings).toEqual([
-      expect.objectContaining({ type: 'unsupported', feature: 'outputFormat' }),
+    expect(result.warnings.map((w) => (w as { feature: string }).feature).sort()).toEqual([
+      'instructions',
+      'language',
+      'outputFormat',
+      'speed',
     ]);
-    expect(String.fromCharCode(...(result.audio as Uint8Array).slice(0, 4))).toBe('RIFF');
-  });
-
-  it('warns on language auto and defaults to en', async () => {
-    const { model, requests } = createModel();
-
-    const result = await model.doGenerate({
-      text: 'hi',
-      language: 'auto',
-      providerOptions: {},
-    });
-
-    expect(result.warnings).toEqual([
-      expect.objectContaining({ type: 'unsupported', feature: 'language' }),
-    ]);
-    expect((requests[0]?.body as { intent: { language: string } }).intent.language).toBe('en');
-  });
-
-  it('clamps out-of-range speed with a warning', async () => {
-    const { model, requests } = createModel();
-
-    const result = await model.doGenerate({
-      text: 'hi',
-      speed: 5,
-      providerOptions: {},
-    });
-
-    expect(result.warnings).toEqual([
-      expect.objectContaining({ type: 'unsupported', feature: 'speed' }),
-    ]);
-    expect((requests[0]?.body as { speed: number }).speed).toBe(2);
-  });
-
-  it('maps a provider/model id to a TTS pin plus model override', async () => {
-    const { model, requests } = createModel('elevenlabs/eleven_multilingual_v2');
-
-    await model.doGenerate({ text: 'hi', providerOptions: {} });
-
-    expect(requests[0]?.body).toEqual(
-      expect.objectContaining({
-        model: 'eleven_multilingual_v2',
-        constraints: { allowedProviders: { tts: ['elevenlabs'] } },
-      }),
-    );
-  });
-
-  it('maps auto-fast to a latency intent', async () => {
-    const { model, requests } = createModel('auto-fast');
-
-    await model.doGenerate({ text: 'hi', providerOptions: {} });
-
-    expect((requests[0]?.body as { intent: { optimizeFor: string } }).intent.optimizeFor).toBe(
-      'latency',
-    );
-  });
-
-  it('applies providerOptions.speko routing controls', async () => {
-    const { model, requests } = createModel('auto-fast');
-
-    await model.doGenerate({
-      text: 'hola',
-      providerOptions: {
-        speko: {
-          language: 'es-MX',
-          region: 'us-east4',
-          optimizeFor: 'accuracy',
-          providers: ['cartesia', 'elevenlabs'],
-          model: 'sonic-2',
-          spokenForm: true,
-        },
-      },
-    });
-
     expect(requests[0]?.body).toEqual({
-      text: 'hola',
-      intent: { language: 'es-MX', region: 'us-east4', optimizeFor: 'accuracy' },
-      model: 'sonic-2',
-      spokenForm: true,
-      constraints: { allowedProviders: { tts: ['cartesia', 'elevenlabs'] } },
+      input: 'hi',
+      audio: { encoding: 'pcm_s16le', sample_rate_hz: 24000, channels: 1 },
     });
   });
 
-  it('exposes routing metadata under providerMetadata.speko', async () => {
-    const { model } = createModel();
+  it("turns the router's error envelope into an APICallError", async () => {
+    const { model } = createModel('auto', () => errorResponse(402, 'insufficient_credit', false));
 
-    const result = await model.doGenerate({ text: 'hi', providerOptions: {} });
+    const failure = model.doGenerate({ text: 'hi', providerOptions: {} });
 
-    expect(result.providerMetadata).toEqual({
-      speko: {
-        provider: 'elevenlabs',
-        model: 'eleven_flash_v2_5',
-        contentType: 'audio/pcm;rate=24000',
-        sampleRate: 24000,
-        outputFormat: 'wav',
-        failoverCount: 0,
-        scoresRunId: 'run_123',
-      },
+    await expect(failure).rejects.toSatisfy((error: unknown) => {
+      if (!APICallError.isInstance(error)) return false;
+      return (
+        error.statusCode === 402 &&
+        error.isRetryable === false &&
+        error.message === 'Refused (insufficient_credit): Do the thing'
+      );
     });
-    expect(result.response.modelId).toBe('elevenlabs/eleven_flash_v2_5');
   });
 
-  it('maps API errors to APICallError with the server message', async () => {
-    const { model } = createModel('auto', () =>
-      Response.json(
-        { error: 'No TTS provider available for language=xx', code: 'NO_PROVIDER_AVAILABLE' },
-        { status: 400 },
-      ),
-    );
-
-    await expect(model.doGenerate({ text: 'hi', providerOptions: {} })).rejects.toSatisfy(
-      (error: unknown) =>
-        APICallError.isInstance(error) &&
-        error.message === 'No TTS provider available for language=xx' &&
-        error.statusCode === 400,
+  it('marks a retryable router error as retryable when the call has its own key', async () => {
+    const { model } = createModel('auto', () => errorResponse(409, 'request_in_progress', true));
+    await expect(
+      model.doGenerate({ text: 'hi', providerOptions: {}, headers: { 'Idempotency-Key': 'op-1' } }),
+    ).rejects.toSatisfy(
+      (error: unknown) => APICallError.isInstance(error) && error.isRetryable === true,
     );
   });
 });

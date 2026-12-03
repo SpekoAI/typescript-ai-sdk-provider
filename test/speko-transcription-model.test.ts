@@ -1,29 +1,17 @@
-import { APICallError } from '@ai-sdk/provider';
+import { APICallError, InvalidArgumentError } from '@ai-sdk/provider';
 import { convertUint8ArrayToBase64 } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { createSpeko } from '../src/speko-provider.js';
 import { pcmToWav } from '../src/wav.js';
 
-const AUDIO = new Uint8Array([9, 8, 7, 6, 5, 4]);
-
-const SSE_OK = [
-  'event: meta',
-  'data: {"provider":"deepgram","model":"nova-3","failoverCount":0,"scoresRunId":"run_456"}',
-  '',
-  'event: transcript',
-  'data: {"text":"hello world","isFinal":true,"confidence":0.93}',
-  '',
-  'event: done',
-  'data: {"text":"hello world","provider":"deepgram","model":"nova-3","confidence":0.93,"failoverCount":0,"scoresRunId":"run_456"}',
-  '',
-  '',
-].join('\n');
+// One second of 16 kHz mono s16le.
+const WAV = pcmToWav(new Uint8Array(32000), { sampleRate: 16000 });
 
 interface CapturedRequest {
   url: string;
   method: string | undefined;
   headers: Headers;
-  body: Uint8Array;
+  body: unknown;
 }
 
 function createFetchMock(response: () => Response): {
@@ -37,237 +25,123 @@ function createFetchMock(response: () => Response): {
       url: request.url,
       method: init?.method,
       headers: request.headers,
-      body: new Uint8Array(init?.body as Uint8Array),
+      body: typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body,
     });
     return response();
   });
   return { fetch: fetchMock as typeof globalThis.fetch, requests };
 }
 
-function sseResponse(body = SSE_OK): Response {
-  return new Response(body, {
-    status: 200,
-    headers: { 'content-type': 'text/event-stream' },
-  });
+function errorResponse(status: number, code: string, retryable: boolean): Response {
+  return Response.json(
+    { error: { code, message: 'Refused', hint: 'Do the thing', retryable, request_id: 'req_1' } },
+    { status },
+  );
 }
 
-function createModel(modelId = 'auto', response: () => Response = () => sseResponse()) {
+function okResponse(body: Record<string, unknown> = {}): Response {
+  return Response.json(
+    {
+      text: 'hello world',
+      segments: [{ text: 'hello world', start_ms: 0, end_ms: 900 }],
+      route: { provider: 'deepgram', model: 'nova-3', region: 'us-east-1', attempt_id: 'att_1' },
+      usage: { duration_ms: 1000 },
+      ...body,
+    },
+    { headers: { 'speko-request-id': 'req_7' } },
+  );
+}
+
+function createModel(modelId = 'auto', response: () => Response = () => okResponse()) {
   const { fetch, requests } = createFetchMock(response);
-  const provider = createSpeko({ apiKey: 'sk_test_key', fetch });
+  const provider = createSpeko({ apiKey: 'sk_speko_test', baseURL: 'https://router.test', fetch });
   return { model: provider.transcription(modelId), requests };
 }
 
+async function parts(body: unknown) {
+  const form = body as FormData;
+  return {
+    names: [...form.keys()],
+    request: JSON.parse(await (form.get('request') as Blob).text()),
+    audio: new Uint8Array(await (form.get('audio') as Blob).arrayBuffer()),
+  };
+}
+
 describe('SpekoTranscriptionModel.doGenerate', () => {
-  it('posts the raw audio to /v1/transcribe with intent headers', async () => {
-    const { model, requests } = createModel();
-
-    const result = await model.doGenerate({
-      audio: AUDIO,
-      mediaType: 'audio/mpeg',
-      providerOptions: {},
-    });
-
-    expect(requests).toHaveLength(1);
-    const request = requests[0];
-    expect(request?.url).toBe('https://api.speko.dev/v1/transcribe');
-    expect(request?.method).toBe('POST');
-    expect(request?.headers.get('authorization')).toBe('Bearer sk_test_key');
-    expect(request?.headers.get('content-type')).toBe('audio/mpeg');
-    expect(JSON.parse(request?.headers.get('x-speko-intent') ?? '')).toEqual({ language: 'en' });
-    expect(request?.headers.get('x-speko-constraints')).toBeNull();
-    expect(request?.headers.get('x-speko-stt-options')).toBeNull();
-    expect([...(request?.body ?? [])]).toEqual([...AUDIO]);
-
-    expect(result.text).toBe('hello world');
-    expect(result.language).toBe('en');
-    // Encoded input: duration is not deterministic, so no fabricated timing.
-    expect(result.durationInSeconds).toBeUndefined();
-    expect(result.segments).toEqual([]);
-    expect(result.warnings).toEqual([]);
-    expect(result.response.modelId).toBe('deepgram/nova-3');
-  });
-
-  it('exposes routing metadata under providerMetadata.speko', async () => {
-    const { model } = createModel();
-
-    const result = await model.doGenerate({
-      audio: AUDIO,
-      mediaType: 'audio/mpeg',
-      providerOptions: {},
-    });
-
-    expect(result.providerMetadata).toEqual({
-      speko: {
-        provider: 'deepgram',
-        model: 'nova-3',
-        confidence: 0.93,
-        failoverCount: 0,
-        scoresRunId: 'run_456',
-      },
-    });
-  });
-
-  it('maps providerOptions.speko to routing headers', async () => {
-    const { model, requests } = createModel();
-
-    await model.doGenerate({
-      audio: AUDIO,
-      mediaType: 'audio/wav',
-      providerOptions: {
-        speko: {
-          language: 'es-MX',
-          region: 'us-east4',
-          optimizeFor: 'accuracy',
-          providers: ['deepgram', 'assemblyai'],
-          keywords: ['Speko', 'Vercel'],
-          sttOptions: { language: 'multi' },
-        },
-      },
-    });
-
-    const headers = requests[0]?.headers;
-    expect(JSON.parse(headers?.get('x-speko-intent') ?? '')).toEqual({
-      language: 'es-MX',
-      region: 'us-east4',
-      optimizeFor: 'accuracy',
-    });
-    expect(JSON.parse(headers?.get('x-speko-constraints') ?? '')).toEqual({
-      allowedProviders: { stt: ['deepgram', 'assemblyai'] },
-    });
-    expect(JSON.parse(headers?.get('x-speko-stt-options') ?? '')).toEqual({
-      keywords: ['Speko', 'Vercel'],
-      language: 'multi',
-    });
-  });
-
-  it('pins provider/model ids as provider:model STT constraints', async () => {
+  it('posts the request part, then the audio part, with auth and an idempotency key', async () => {
     const { model, requests } = createModel('deepgram/nova-3');
 
-    await model.doGenerate({ audio: AUDIO, mediaType: 'audio/mpeg', providerOptions: {} });
-
-    expect(JSON.parse(requests[0]?.headers.get('x-speko-constraints') ?? '')).toEqual({
-      allowedProviders: { stt: ['deepgram:nova-3'] },
-    });
-  });
-
-  it('maps auto-quality to an accuracy intent', async () => {
-    const { model, requests } = createModel('auto-quality');
-
-    await model.doGenerate({ audio: AUDIO, mediaType: 'audio/mpeg', providerOptions: {} });
-
-    expect(JSON.parse(requests[0]?.headers.get('x-speko-intent') ?? '')).toEqual({
-      language: 'en',
-      optimizeFor: 'accuracy',
-    });
-  });
-
-  it('accepts base64 audio input', async () => {
-    const { model, requests } = createModel();
-
     await model.doGenerate({
-      audio: convertUint8ArrayToBase64(AUDIO),
-      mediaType: 'audio/mpeg',
-      providerOptions: {},
-    });
-
-    expect([...(requests[0]?.body ?? [])]).toEqual([...AUDIO]);
-  });
-
-  it('derives duration and a whole-transcript segment from WAV input', async () => {
-    // 2 seconds of 16 kHz mono s16le.
-    const wav = pcmToWav(new Uint8Array(64000), { sampleRate: 16000 });
-    const { model } = createModel();
-
-    const result = await model.doGenerate({
-      audio: wav,
+      audio: WAV,
       mediaType: 'audio/wav',
-      providerOptions: {},
+      providerOptions: { speko: { language: 'es-MX' } },
     });
 
-    expect(result.durationInSeconds).toBe(2);
-    expect(result.segments).toEqual([{ text: 'hello world', startSecond: 0, endSecond: 2 }]);
+    const request = requests[0];
+    expect(request?.url).toBe('https://router.test/v1/stt/transcriptions');
+    expect(request?.headers.get('authorization')).toBe('Bearer sk_speko_test');
+    expect(request?.headers.get('idempotency-key')).toMatch(/^[0-9a-f-]{36}$/);
+    const { names, request: meta, audio } = await parts(request?.body);
+    expect(names).toEqual(['request', 'audio']);
+    expect(meta).toEqual({
+      routing: { mode: 'explicit', provider: 'deepgram', model: 'nova-3' },
+      language: 'es-MX',
+    });
+    expect(audio).toEqual(WAV);
   });
 
-  it('throws APICallError when the stream reports an error event', async () => {
-    const sse = [
-      'event: error',
-      'data: {"error":"All providers failed","code":"ALL_PROVIDERS_FAILED"}',
-      '',
-      '',
-    ].join('\n');
-    const { model } = createModel('auto', () => sseResponse(sse));
-
-    await expect(
-      model.doGenerate({ audio: AUDIO, mediaType: 'audio/mpeg', providerOptions: {} }),
-    ).rejects.toSatisfy(
-      (error: unknown) =>
-        APICallError.isInstance(error) && error.message === 'All providers failed',
-    );
+  it('sends an empty request part for plain auto', async () => {
+    const { model, requests } = createModel();
+    await model.doGenerate({ audio: WAV, mediaType: 'audio/wav', providerOptions: {} });
+    expect((await parts(requests[0]?.body)).request).toEqual({});
   });
 
-  it('throws APICallError on a malformed done event', async () => {
-    const sse = ['event: done', 'data: {"provider":"deepgram"}', '', ''].join('\n');
-    const { model } = createModel('auto', () => sseResponse(sse));
-
-    await expect(
-      model.doGenerate({ audio: AUDIO, mediaType: 'audio/mpeg', providerOptions: {} }),
-    ).rejects.toSatisfy(
-      (error: unknown) =>
-        APICallError.isInstance(error) &&
-        error.message === 'Speko transcription stream sent a malformed done event',
-    );
+  it('accepts base64 audio', async () => {
+    const { model, requests } = createModel();
+    await model.doGenerate({ audio: convertUint8ArrayToBase64(WAV), mediaType: 'audio/wav', providerOptions: {} });
+    expect((await parts(requests[0]?.body)).audio).toEqual(WAV);
   });
 
-  it('uses a non-JSON error payload as the error message', async () => {
-    const sse = ['event: error', 'data: upstream exploded', '', ''].join('\n');
-    const { model } = createModel('auto', () => sseResponse(sse));
-
-    await expect(
-      model.doGenerate({ audio: AUDIO, mediaType: 'audio/mpeg', providerOptions: {} }),
-    ).rejects.toSatisfy(
-      (error: unknown) => APICallError.isInstance(error) && error.message === 'upstream exploded',
-    );
-  });
-
-  it('reports language undefined for three-letter primary subtags', async () => {
+  it('maps the result, segments in seconds and the route', async () => {
     const { model } = createModel();
 
     const result = await model.doGenerate({
-      audio: AUDIO,
-      mediaType: 'audio/mpeg',
-      providerOptions: { speko: { language: 'yue' } },
+      audio: WAV,
+      mediaType: 'audio/wav',
+      providerOptions: { speko: { language: 'es-MX' } },
     });
 
-    expect(result.language).toBeUndefined();
+    expect(result.text).toBe('hello world');
+    expect(result.segments).toEqual([{ text: 'hello world', startSecond: 0, endSecond: 0.9 }]);
+    expect(result.durationInSeconds).toBe(1);
+    expect(result.language).toBe('es');
+    expect(result.response.modelId).toBe('deepgram/nova-3');
+    expect(result.providerMetadata?.['speko']).toEqual({
+      provider: 'deepgram',
+      model: 'nova-3',
+      region: 'us-east-1',
+      attemptId: 'att_1',
+      requestId: 'req_7',
+    });
   });
 
-  it('throws APICallError when the stream ends without a done event', async () => {
-    const sse = ['event: transcript', 'data: {"text":"partial","isFinal":false}', '', ''].join(
-      '\n',
-    );
-    const { model } = createModel('auto', () => sseResponse(sse));
-
+  it('refuses audio that is not WAV before any request', async () => {
+    const { model, requests } = createModel();
     await expect(
-      model.doGenerate({ audio: AUDIO, mediaType: 'audio/mpeg', providerOptions: {} }),
+      model.doGenerate({ audio: new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0, 0, 0]), mediaType: 'audio/mpeg', providerOptions: {} }),
+    ).rejects.toSatisfy((error: unknown) => InvalidArgumentError.isInstance(error));
+    expect(requests).toHaveLength(0);
+  });
+
+  it("turns the router's error envelope into an APICallError", async () => {
+    const { model } = createModel('auto', () => errorResponse(400, 'capability_unsupported', false));
+    await expect(
+      model.doGenerate({ audio: WAV, mediaType: 'audio/wav', providerOptions: {} }),
     ).rejects.toSatisfy(
       (error: unknown) =>
         APICallError.isInstance(error) &&
-        error.message === 'Speko transcription stream ended without a done event',
-    );
-  });
-
-  it('maps HTTP errors to APICallError with the server message', async () => {
-    const { model } = createModel('auto', () =>
-      Response.json({ error: 'Invalid API key' }, { status: 401 }),
-    );
-
-    await expect(
-      model.doGenerate({ audio: AUDIO, mediaType: 'audio/mpeg', providerOptions: {} }),
-    ).rejects.toSatisfy(
-      (error: unknown) =>
-        APICallError.isInstance(error) &&
-        error.message === 'Invalid API key' &&
-        error.statusCode === 401,
+        error.statusCode === 400 &&
+        error.message === 'Refused (capability_unsupported): Do the thing',
     );
   });
 });

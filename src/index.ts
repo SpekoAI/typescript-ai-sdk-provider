@@ -1,12 +1,14 @@
 export type {
-  SpekoConstraints,
-  SpekoIntent,
-  SpekoSynthesizeAPITypes,
-  SpekoTranscribeDoneEvent,
+  SpekoAudioConfig,
+  SpekoRoute,
+  SpekoRouting,
+  SpekoSpeechRequest,
+  SpekoTranscriptionRequest,
+  SpekoTranscriptionResponse,
 } from './speko-api-types.js';
 export type { SpekoModelId } from './speko-model-id.js';
 export type {
-  SpekoOptimizeFor,
+  SpekoObjective,
   SpekoSpeechProviderOptions,
   SpekoTranscriptionProviderOptions,
 } from './speko-options.js';

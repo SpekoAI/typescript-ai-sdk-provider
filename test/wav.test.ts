@@ -1,18 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parsePcmSampleRate, pcmToWav, wavDurationInSeconds } from '../src/wav.js';
+import { isPcm16Wav, isWav, pcmToWav, wavDurationInSeconds } from '../src/wav.js';
 
-describe('parsePcmSampleRate', () => {
-  it('parses the rate parameter of an audio/pcm content type', () => {
-    expect(parsePcmSampleRate('audio/pcm;rate=24000')).toBe(24000);
-    expect(parsePcmSampleRate('audio/pcm; rate=48000')).toBe(48000);
-    expect(parsePcmSampleRate('AUDIO/PCM;RATE=16000')).toBe(16000);
-  });
-
-  it('returns undefined for non-PCM or malformed content types', () => {
-    expect(parsePcmSampleRate(undefined)).toBeUndefined();
-    expect(parsePcmSampleRate('audio/mpeg')).toBeUndefined();
-    expect(parsePcmSampleRate('audio/pcm')).toBeUndefined();
-    expect(parsePcmSampleRate('application/octet-stream')).toBeUndefined();
+describe('isWav', () => {
+  it('accepts a RIFF/WAVE header and refuses anything else', () => {
+    expect(isWav(pcmToWav(new Uint8Array([1, 2]), { sampleRate: 16000 }))).toBe(true);
+    expect(isWav(new Uint8Array([0x49, 0x44, 0x33, 0, 0, 0, 0, 0, 0, 0, 0, 0]))).toBe(false);
+    expect(isWav(new Uint8Array(0))).toBe(false);
   });
 });
 
@@ -68,5 +61,15 @@ describe('wavDurationInSeconds', () => {
   it('returns undefined for non-WAV bytes', () => {
     expect(wavDurationInSeconds(new Uint8Array([1, 2, 3]))).toBeUndefined();
     expect(wavDurationInSeconds(new Uint8Array(64))).toBeUndefined();
+  });
+});
+
+describe('isPcm16Wav', () => {
+  it('accepts 16-bit PCM and refuses 24-bit or float WAV', () => {
+    expect(isPcm16Wav(pcmToWav(new Uint8Array(4), { sampleRate: 16000 }))).toBe(true);
+    expect(isPcm16Wav(pcmToWav(new Uint8Array(6), { sampleRate: 16000, bitsPerSample: 24 }))).toBe(false);
+    const float = pcmToWav(new Uint8Array(8), { sampleRate: 16000, bitsPerSample: 32 });
+    new DataView(float.buffer).setUint16(20, 3, true);
+    expect(isPcm16Wav(float)).toBe(false);
   });
 });

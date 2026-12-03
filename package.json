@@ -1,6 +1,6 @@
 {
   "name": "@spekoai/ai-sdk-provider",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "description": "Speko provider for the Vercel AI SDK - routed speech and transcription across every voice provider",
   "license": "MIT",
   "author": "Speko",
@@ -52,6 +52,11 @@
   "engines": {
     "node": ">=22"
   },
+  "scripts": {
+    "build": "tsc -p tsconfig.publish.json",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "test": "vitest run"
+  },
   "dependencies": {
     "@ai-sdk/provider": "^4.0.2",
     "@ai-sdk/provider-utils": "^5.0.6",
@@ -63,6 +68,8 @@
   "devDependencies": {
     "@types/node": "^25",
     "typescript": "~6.0.3",
+    "vite": "^7",
+    "vitest": "^4",
     "zod": "^4.6.5"
   }
 }

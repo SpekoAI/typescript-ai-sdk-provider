@@ -3,7 +3,7 @@ import { defineConfig } from 'vite';
 
 export default defineConfig(() => ({
   root: import.meta.dirname,
-  cacheDir: '../../node_modules/.vite/packages/ai-sdk-provider',
+  cacheDir: 'node_modules/.vite',
   test: {
     name: '@spekoai/ai-sdk-provider',
     environment: 'node',

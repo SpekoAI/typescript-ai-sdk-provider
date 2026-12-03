@@ -1,67 +1,46 @@
 /**
- * Wire types for the Speko API surfaces this provider wraps.
- * Mirrors the zod schemas in `apps/server/src/routes/synthesize.ts` and
- * `apps/server/src/routes/transcribe.ts` of the platform monorepo.
+ * Wire types for the Speko router routes this provider wraps, from its
+ * relayapi spec: `POST /v1/tts/speech` and `POST /v1/stt/transcriptions`.
  */
+import type { SpekoRouting } from './speko-model-id.js';
 
-/** Routing intent shared by both endpoints. */
-export type SpekoIntent = {
-  /** BCP-47 tag like `en` or `es-MX` (required by the server). */
-  language: string;
-  region?: string;
-  optimizeFor?: 'balanced' | 'accuracy' | 'latency' | 'cost';
+export type { SpekoRouting };
+
+/** Output format of a speech request. This provider asks for mono 16-bit PCM. */
+export type SpekoAudioConfig = {
+  encoding: 'pcm_s16le' | 'opus';
+  sample_rate_hz: number;
+  channels: number;
 };
 
-/** Provider allow-lists. STT entries may pin a model as `provider:model`. */
-export type SpekoConstraints = {
-  allowedProviders?: {
-    stt?: string[];
-    tts?: string[];
-  };
-};
-
-/** JSON body of `POST /v1/synthesize`. Response: raw PCM s16le mono. */
-export type SpekoSynthesizeAPITypes = {
-  text: string;
-  intent: SpekoIntent;
+/** JSON body of `POST /v1/tts/speech`. Response: raw audio in `audio`'s format. */
+export type SpekoSpeechRequest = {
+  input: string;
+  audio: SpekoAudioConfig;
+  routing?: SpekoRouting;
   voice?: string;
-  /** Upstream model override, e.g. `eleven_multilingual_v2`, `sonic-3.6`. */
-  model?: string;
-  /** 0.5 - 2. */
-  speed?: number;
-  /** Free-text speaking-style instruction (instruction-capable models only). */
-  instructions?: string;
-  /** Deterministic spoken-form normalization before synthesis. */
-  spokenForm?: boolean;
-  constraints?: SpekoConstraints;
+  language?: string;
+  options?: { provider_options: Record<string, Record<string, boolean | number | string>> };
 };
 
-/**
- * `POST /v1/transcribe` sends the raw audio bytes as the request body and
- * the routing parameters as headers:
- * - `X-Speko-Intent`: JSON {@link SpekoIntent} (required)
- * - `X-Speko-Constraints`: JSON {@link SpekoConstraints}
- * - `X-Speko-Stt-Options`: JSON {@link SpekoSttOptions}
- * The response is a server-sent event stream (`meta`, `transcript`+,
- * `done` | `error`).
- */
-export type SpekoSttOptions = {
-  keywords?: string[];
+/** The `request` part of `POST /v1/stt/transcriptions`; the `audio` part follows it. */
+export type SpekoTranscriptionRequest = {
+  routing?: SpekoRouting;
   language?: string;
 };
 
-/** `done` SSE event payload of `POST /v1/transcribe`. */
-export type SpekoTranscribeDoneEvent = {
-  text: string;
+/** Where the router sent a request. */
+export type SpekoRoute = {
   provider: string;
   model: string;
-  confidence: number | null;
-  failoverCount: number;
-  scoresRunId: string | null;
+  region: string;
+  attempt_id: string;
 };
 
-/** `error` SSE event payload of `POST /v1/transcribe`. */
-export type SpekoTranscribeErrorEvent = {
-  error: string;
-  code?: string;
+/** `POST /v1/stt/transcriptions` response. */
+export type SpekoTranscriptionResponse = {
+  text: string;
+  segments?: { text: string; start_ms: number; end_ms: number; speaker?: string }[];
+  route: SpekoRoute;
+  usage: { duration_ms?: number };
 };

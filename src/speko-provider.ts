@@ -2,6 +2,8 @@ import {
   type EmbeddingModelV4,
   type ImageModelV4,
   type LanguageModelV4,
+  LoadAPIKeyError,
+  LoadSettingError,
   NoSuchModelError,
   type ProviderV4,
   type SpeechModelV4,
@@ -10,6 +12,7 @@ import {
 import {
   type FetchFunction,
   loadApiKey,
+  loadSetting,
   withoutTrailingSlash,
   withUserAgentSuffix,
 } from '@ai-sdk/provider-utils';
@@ -18,27 +21,22 @@ import { SpekoSpeechModel } from './speko-speech-model.js';
 import { SpekoTranscriptionModel } from './speko-transcription-model.js';
 import { VERSION } from './version.js';
 
-const DEFAULT_BASE_URL = 'https://api.speko.dev';
-
 export interface SpekoProvider extends ProviderV4 {
   /**
-   * Creates a transcription model. Speko routes the request to the
-   * best-ranked STT provider for the routing intent and fails over
-   * automatically.
+   * Creates a transcription model on the Speko router.
    *
    * @param modelId `auto` (default), `auto-fast`, `auto-quality`,
-   * `auto-cheap`, a provider slug (`deepgram`), or `provider/model`
+   * `auto-cheap`, a provider (`deepgram`), or `provider/model`
    * (`deepgram/nova-3`).
    */
   transcription(modelId?: SpekoModelId): TranscriptionModelV4;
 
   /**
-   * Creates a speech model. Speko routes the request to the best-ranked
-   * TTS provider for the routing intent and fails over automatically.
+   * Creates a speech model on the Speko router.
    *
    * @param modelId `auto` (default), `auto-fast`, `auto-quality`,
-   * `auto-cheap`, a provider slug (`elevenlabs`), or `provider/model`
-   * (`elevenlabs/eleven_multilingual_v2`).
+   * `auto-cheap`, a provider (`cartesia`), or `provider/model`
+   * (`cartesia/sonic-3.6`).
    */
   speech(modelId?: SpekoModelId): SpeechModelV4;
 
@@ -48,11 +46,14 @@ export interface SpekoProvider extends ProviderV4 {
 
 export interface SpekoProviderSettings {
   /**
-   * Speko API key (`sk_live_...`). Defaults to the `SPEKO_API_KEY`
-   * environment variable. Get one at https://platform.speko.dev/agents/keys.
+   * Speko API key (`sk_speko_...`). Defaults to the `SPEKO_API_KEY`
+   * environment variable.
    */
   apiKey?: string;
-  /** Base URL of the Speko API. Defaults to `https://api.speko.dev`. */
+  /**
+   * The Speko router host. Defaults to the `SPEKO_ROUTER_URL` environment
+   * variable; there is no built-in default.
+   */
   baseURL?: string;
   /** Custom headers to include in every request. */
   headers?: Record<string, string>;
@@ -67,24 +68,57 @@ export interface SpekoProviderSettings {
  * Create a Speko provider instance for the Vercel AI SDK.
  */
 export function createSpeko(options: SpekoProviderSettings = {}): SpekoProvider {
-  const baseURL = withoutTrailingSlash(options.baseURL) ?? DEFAULT_BASE_URL;
-
-  // Resolved lazily (per request) so importing the default instance
-  // without SPEKO_API_KEY set does not throw.
-  const getHeaders = () =>
-    withUserAgentSuffix(
-      {
-        authorization: `Bearer ${loadApiKey({
-          apiKey: options.apiKey,
-          environmentVariableName: 'SPEKO_API_KEY',
-          description: 'Speko',
-        })}`,
-        ...options.headers,
-      },
+  // The key and the host are resolved per request, so importing the default
+  // instance without them set does not throw.
+  const getHeaders = () => {
+    const apiKey = loadApiKey({
+      apiKey: options.apiKey,
+      environmentVariableName: 'SPEKO_API_KEY',
+      description: 'Speko',
+    });
+    if (!apiKey.startsWith('sk_speko_')) {
+      throw new LoadAPIKeyError({
+        message: 'Speko API key must start with sk_speko_. Create one in the Speko console.',
+      });
+    }
+    return withUserAgentSuffix(
+      { authorization: `Bearer ${apiKey}`, ...options.headers },
       `@spekoai/ai-sdk-provider/${VERSION}`,
     );
+  };
 
-  const url = ({ path }: { path: string; modelId: string }) => `${baseURL}${path}`;
+  const url = ({ path }: { path: string; modelId: string }) => {
+    const baseURL = withoutTrailingSlash(
+      loadSetting({
+        settingValue: options.baseURL,
+        environmentVariableName: 'SPEKO_ROUTER_URL',
+        settingName: 'baseURL',
+        description: 'Speko router host',
+      }).replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, ''),
+    );
+    let parsed: URL | undefined;
+    try {
+      parsed = new URL(baseURL ?? '');
+    } catch {
+      parsed = undefined;
+    }
+    // A blank or relative host would send the key to the page's own origin.
+    if (
+      !parsed ||
+      (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') ||
+      !/^https?:\/\/[^/?#\\]/i.test(baseURL ?? '') ||
+      parsed.username !== '' ||
+      parsed.password !== '' ||
+      parsed.search !== '' ||
+      parsed.hash !== ''
+    ) {
+      throw new LoadSettingError({
+        message:
+          'Speko router host (baseURL or SPEKO_ROUTER_URL) must be an absolute http(s) URL such as https://router.example.com, without user info, query or fragment.',
+      });
+    }
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}${path}`;
+  };
 
   const createTranscriptionModel = (modelId: SpekoModelId = 'auto'): TranscriptionModelV4 =>
     new SpekoTranscriptionModel(modelId, {
@@ -133,7 +167,7 @@ export function createSpeko(options: SpekoProviderSettings = {}): SpekoProvider 
 }
 
 /**
- * Default Speko provider instance. Reads the API key from the
- * `SPEKO_API_KEY` environment variable on first use.
+ * Default Speko provider instance. Reads `SPEKO_API_KEY` and
+ * `SPEKO_ROUTER_URL` from the environment on first use.
  */
 export const speko: SpekoProvider = createSpeko();

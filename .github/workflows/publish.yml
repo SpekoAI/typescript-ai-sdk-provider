@@ -1,0 +1,65 @@
+name: Publish to npm
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Only a commit already on next is released: a tag on a feature branch
+      # must not publish before review.
+      - name: Require the tagged commit on next
+        run: |
+          git fetch origin next
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/next
+
+      # Node 24 ships with npm 11 which supports the trusted publisher
+      # OIDC exchange. Do NOT add setup-node's `registry-url` — it writes
+      # an .npmrc with an _authToken placeholder that prevents npm from
+      # falling through to OIDC. Let npm default to the public registry.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Verify package version matches tag
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          PACKAGE_VERSION="$(node -p "require('./package.json').version")"
+          if [ "$PACKAGE_VERSION" != "$VERSION" ]; then
+            echo "::error::package.json version ${PACKAGE_VERSION} does not match tag v${VERSION}"
+            exit 1
+          fi
+
+      - run: npm install --no-save
+
+      - name: Build for publish
+        run: npx tsc -p tsconfig.publish.json
+
+      - name: Verify built provider version
+        run: node scripts/check-package-version.mjs
+
+      # The 1.x line lives on the next branch until the cell swap. It never
+      # takes the latest dist-tag: install it with @spekoai/ai-sdk-provider@next.
+      - name: Publish with provenance
+        run: npm publish --provenance --access public --tag next
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "v${VERSION}" \
+            --generate-notes \
+            --prerelease \
+            --verify-tag

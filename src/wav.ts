@@ -1,21 +1,36 @@
 /**
  * Minimal WAV (RIFF) helpers.
  *
- * Speko's `/v1/synthesize` returns RAW PCM (s16le, mono, `audio/pcm;rate=N`).
- * AI SDK consumers expect a playable container, so the speech model wraps
- * the PCM into a WAV file. The transcription model uses the header parser
- * to derive `durationInSeconds` from WAV input deterministically.
+ * The router's `/v1/tts/speech` returns raw PCM in the format the request
+ * asked for (s16le mono here). AI SDK consumers expect a playable container,
+ * so the speech model wraps the PCM into a WAV file. The transcription model
+ * accepts WAV only and reads its duration from the header.
  */
 
 const RIFF_HEADER_BYTES = 44;
 
-/** Parses the sample rate out of a `audio/pcm;rate=24000` content type. */
-export function parsePcmSampleRate(contentType: string | undefined): number | undefined {
-  if (!contentType) return undefined;
-  const match = /^audio\/pcm\s*;\s*rate=(\d+)/i.exec(contentType.trim());
-  if (!match?.[1]) return undefined;
-  const rate = Number(match[1]);
-  return Number.isFinite(rate) && rate > 0 ? rate : undefined;
+/** A RIFF/WAVE header: bytes 0-3 `RIFF`, 8-11 `WAVE`. */
+export function isWav(bytes: Uint8Array): boolean {
+  return bytes.byteLength >= 12 && readAscii(bytes, 0, 4) === 'RIFF' && readAscii(bytes, 8, 4) === 'WAVE';
+}
+
+/** True for a RIFF/WAVE file whose `fmt ` chunk says integer PCM at 16 bits. */
+export function isPcm16Wav(bytes: Uint8Array): boolean {
+  if (!isWav(bytes)) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 12;
+  while (offset + 8 <= bytes.byteLength) {
+    const chunkSize = view.getUint32(offset + 4, true);
+    const body = offset + 8;
+    if (readAscii(bytes, offset, 4) === 'fmt ') {
+      if (body + 16 > bytes.byteLength) return false;
+      const audioFormat = view.getUint16(body, true);
+      // 0xFFFE (extensible) carries its real format in a sub-format GUID; only plain PCM is read here.
+      return audioFormat === 1 && view.getUint16(body + 14, true) === 16;
+    }
+    offset = body + chunkSize + (chunkSize % 2);
+  }
+  return false;
 }
 
 export interface PcmFormat {

@@ -14,7 +14,7 @@ npm install @spekoai/ai-sdk-provider@next
 | `baseURL` defaulted to `https://api.speko.dev` | `baseURL` is the router host, from the option or `SPEKO_ROUTER_URL`; required, no default |
 | any `SPEKO_API_KEY` | the key must start with `sk_speko_` (created in the new console) |
 
-Set `Idempotency-Key` per call in `headers`, not on the provider (refused there). Without it, a failed call is not retried automatically (except a 429); a blank key is refused.
+Set `Idempotency-Key` per call in `headers`, not on the provider (refused there). Without it, a failed call is not retried automatically unless the router refused it before admission (a 429, or an error with no `request_id`); a blank key is refused.
 
 A missing, blank or relative host throws `LoadSettingError`, and a missing or legacy key throws
 `LoadAPIKeyError`, before any request.
@@ -63,5 +63,7 @@ characters, sampleRate, outputFormat }` for speech and `{ provider, model, regio
 attemptId, requestId }` for transcription. `failoverCount`, `scoresRunId` and
 `confidence` are gone.
 
-Errors are `APICallError` with the message `<message> (<code>): <hint>` and
-`isRetryable` from the router's `retryable`.
+Errors are `APICallError` with the message `<message> (<code>): <hint>`.
+`isRetryable` is the router's `retryable` when the call has its own
+`Idempotency-Key`; without one it is false unless the router refused the call
+before admission (see above).

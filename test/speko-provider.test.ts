@@ -167,7 +167,7 @@ describe('router host and idempotency key', () => {
 describe('retries and keys, round 3', () => {
   it('makes an unkeyed 5xx non-retryable and keeps a keyed one retryable', async () => {
     const fail = () =>
-      Response.json({ error: { code: 'internal', message: 'boom', retryable: true } }, { status: 500 });
+      Response.json({ error: { code: 'internal', message: 'boom', retryable: true, request_id: 'rreq_1' } }, { status: 500 });
     const fetch = vi.fn(async () => fail());
     const provider = createSpeko({ apiKey: 'sk_speko_test', baseURL: 'https://router.test', fetch });
     await expect(
@@ -185,5 +185,33 @@ describe('retries and keys, round 3', () => {
       provider.speech('auto').doGenerate({ text: 'hi', providerOptions: {}, headers: { 'Idempotency-Key': ' ' } }),
     ).rejects.toThrow(/blank/);
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('retries, round 4', () => {
+  it('keeps an unkeyed refusal from before admission retryable (draining task: no request_id)', async () => {
+    const fetch = vi.fn(async () =>
+      Response.json(
+        { error: { code: 'provider_unavailable', message: 'this relay task is draining', retryable: true } },
+        { status: 503 },
+      ),
+    );
+    const provider = createSpeko({ apiKey: 'sk_speko_test', baseURL: 'https://router.test', fetch });
+    await expect(
+      provider.speech('auto').doGenerate({ text: 'hi', providerOptions: {} }),
+    ).rejects.toMatchObject({ isRetryable: true, statusCode: 503 });
+  });
+
+  it('does not retry an unkeyed admitted failure (it has a request_id)', async () => {
+    const fetch = vi.fn(async () =>
+      Response.json(
+        { error: { code: 'internal', message: 'boom', retryable: true, request_id: 'rreq_1' } },
+        { status: 500 },
+      ),
+    );
+    const provider = createSpeko({ apiKey: 'sk_speko_test', baseURL: 'https://router.test', fetch });
+    await expect(
+      provider.speech('auto').doGenerate({ text: 'hi', providerOptions: {} }),
+    ).rejects.toMatchObject({ isRetryable: false });
   });
 });

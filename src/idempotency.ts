@@ -45,15 +45,28 @@ export function withIdempotencyKey(
 }
 
 /**
+ * A router refusal that never reached admission, so retrying it cannot charge
+ * twice: a 429 (slot or admission refusal), or a router error envelope with
+ * no `request_id` (the router assigns one at admission; a draining task, for
+ * one, refuses without it).
+ */
+function refusedBeforeAdmission(error: APICallError): boolean {
+  if (error.statusCode === 429) return true;
+  if (error.statusCode === undefined) return false;
+  const body = (error.data as { error?: { request_id?: unknown } } | undefined)?.error;
+  return body !== undefined && (body.request_id === undefined || body.request_id === '');
+}
+
+/**
  * The AI SDK retries a retryable failure by calling the model again, which
  * mints a fresh key, so the router cannot tell it from a new operation and may
  * charge both (a lost response, or a 5xx after the work was billed). Without a
- * caller's key such a failure (other than a 429) is non-retryable; with one, the retry
+ * caller's key such a failure is non-retryable unless the router refused it
+ * before admission; with one, the retry
  * reuses it and the router dedupes.
  */
 export function noRetryAfterUnkeyedSend(error: unknown, generated: boolean): unknown {
-  // A 429 is refused before admission, so retrying it cannot charge twice.
-  if (generated && APICallError.isInstance(error) && error.isRetryable && error.statusCode !== 429) {
+  if (generated && APICallError.isInstance(error) && error.isRetryable && !refusedBeforeAdmission(error)) {
     return new APICallError({
       message: `${error.message} Not retried automatically: without an Idempotency-Key a retry could be charged again. Pass one per call to allow retries.`,
       url: error.url,

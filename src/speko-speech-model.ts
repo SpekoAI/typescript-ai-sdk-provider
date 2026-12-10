@@ -70,26 +70,41 @@ export class SpekoSpeechModel implements SpeechModelV4 {
       });
     }
 
-    if (speed !== undefined) {
-      warnings.push({
-        type: 'unsupported',
-        feature: 'speed',
-        details:
-          'Speed is a vendor setting on the router. Pass it as providerOptions.speko.providerOptions, e.g. { cartesia: { speed: 1.1 } }.',
-      });
-    }
-    if (instructions !== undefined) {
-      warnings.push({
-        type: 'unsupported',
-        feature: 'instructions',
-        details: 'The Speko router has no speaking-style instructions; they were ignored.',
-      });
-    }
-
     const { routing, objectiveIgnored } = routingFor(parseModelId(this.modelId), {
       ...(spekoOptions?.objective !== undefined && { objective: spekoOptions.objective }),
       ...(spekoOptions?.providers !== undefined && { providers: spekoOptions.providers }),
     });
+    let vendorOptions = spekoOptions?.providerOptions;
+    if (routing?.mode === 'explicit') {
+      const provider = routing.provider.trim().toLowerCase();
+      const model = routing.model.trim().toLowerCase();
+      const supplied = vendorOptions?.[provider] ?? {};
+      const resolved: Record<string, boolean | number | string> = {};
+      const range = speedRange(provider, model);
+      if (speed !== undefined && Number.isFinite(speed) && range && supplied['speed'] === undefined) {
+        const value = Math.min(range[1], Math.max(range[0], speed));
+        resolved['speed'] = value;
+        if (value !== speed) {
+          warnings.push({ type: 'unsupported', feature: 'speed', details: `Speed was clamped to ${value} for ${provider}/${model}.` });
+        }
+      }
+      if (instructions !== undefined && supplied['instructions'] === undefined &&
+          (provider === 'gemini' || (provider === 'openai' && !model.startsWith('tts-1')))) {
+        resolved['instructions'] = instructions;
+      }
+      if (Object.keys(resolved).length) {
+        vendorOptions = { ...vendorOptions, [provider]: { ...resolved, ...supplied } };
+      }
+    }
+    for (const [feature, value] of [['speed', speed], ['instructions', instructions]] as const) {
+      if (value === undefined) continue;
+      if (routing?.mode === 'explicit' && vendorOptions?.[routing.provider.trim().toLowerCase()]?.[feature] !== undefined) continue;
+      warnings.push({
+        type: 'unsupported', feature,
+        details: `Pin a model that supports ${feature}, or pass vendor-specific providerOptions.`,
+      });
+    }
+
     if (objectiveIgnored) {
       warnings.push({
         type: 'unsupported',
@@ -105,8 +120,8 @@ export class SpekoSpeechModel implements SpeechModelV4 {
       ...(routing !== undefined && { routing }),
       ...(voice !== undefined && { voice }),
       ...(resolvedLanguage !== undefined && { language: resolvedLanguage }),
-      ...(spekoOptions?.providerOptions !== undefined && {
-        options: { provider_options: spekoOptions.providerOptions },
+      ...(vendorOptions !== undefined && {
+        options: { provider_options: vendorOptions },
       }),
     };
 
@@ -164,5 +179,23 @@ export class SpekoSpeechModel implements SpeechModelV4 {
         },
       },
     };
+  }
+}
+
+// Matches the relay's neutral settings for explicit speech routes.
+function speedRange(provider: string, model: string): readonly [number, number] | undefined {
+  switch (provider) {
+    case 'cartesia':
+      return ['sonic-3.6', 'sonic-3.5', 'sonic-3'].some((prefix) => model.startsWith(prefix))
+        ? [0.6, 1.5] : undefined;
+    case 'elevenlabs':
+      return model.startsWith('eleven_v3') || model.startsWith('eleven_v4') ? undefined : [0.7, 1.2];
+    case 'minimax':
+    case 'fish':
+      return [0.5, 2];
+    case 'openai':
+      return [0.25, 4];
+    default:
+      return undefined;
   }
 }

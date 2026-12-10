@@ -46,6 +46,13 @@ export const spekoTranscriptionProviderOptionsSchema = z.object({
   objective: objectiveSchema.optional(),
   /** Auto routing only among these providers, e.g. `["deepgram", "cartesia"]`. */
   providers: z.array(z.string()).optional(),
+  /** Format of headerless signed 16-bit little-endian PCM input. */
+  pcm: z.object({
+    sampleRate: z.number().int().min(8000).max(192000),
+    channels: z.union([z.literal(1), z.literal(2)]).default(1),
+  }).optional(),
+  /** Accepted for migration. The batch endpoint reports that it cannot apply them. */
+  keywords: z.array(z.string()).optional(),
   // No transcription options (keywords, diarization, ...): the router refuses
   // them on batch transcription today.
 });

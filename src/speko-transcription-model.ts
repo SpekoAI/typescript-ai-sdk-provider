@@ -15,7 +15,7 @@ import type { SpekoConfig } from './speko-config.js';
 import { spekoFailedResponseHandler } from './speko-error.js';
 import { parseModelId, routingFor, type SpekoModelId } from './speko-model-id.js';
 import { spekoTranscriptionProviderOptionsSchema } from './speko-options.js';
-import { isPcm16Wav, wavDurationInSeconds } from './wav.js';
+import { isPcm16Wav, isWav, pcmToWav, wavDurationInSeconds } from './wav.js';
 import { noRetryAfterUnkeyedSend, withIdempotencyKey } from './idempotency.js';
 
 type TranscriptionModelV4DoGenerateResult = Awaited<ReturnType<TranscriptionModelV4['doGenerate']>>;
@@ -24,7 +24,7 @@ type TranscriptionModelV4DoGenerateResult = Awaited<ReturnType<TranscriptionMode
 const transcriptionResponseSchema = z.object({
   text: z.string(),
   segments: z
-    .array(z.object({ text: z.string(), start_ms: z.number(), end_ms: z.number() }))
+    .array(z.object({ text: z.string(), start_ms: z.number(), end_ms: z.number(), speaker: z.string().optional(), language: z.string().optional() }))
     .optional(),
   route: z.object({
     provider: z.string(),
@@ -56,7 +56,16 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
       schema: spekoTranscriptionProviderOptionsSchema,
     });
 
-    const audioBytes = typeof audio === 'string' ? convertBase64ToUint8Array(audio) : audio;
+    let audioBytes = typeof audio === 'string' ? convertBase64ToUint8Array(audio) : audio;
+    if (spekoOptions?.pcm && !isWav(audioBytes)) {
+      if (!audioBytes.byteLength || audioBytes.byteLength % (2 * spekoOptions.pcm.channels) !== 0) {
+        throw new InvalidArgumentError({ argument: 'audio', message: 'PCM audio must contain complete samples.' });
+      }
+      audioBytes = pcmToWav(audioBytes, spekoOptions.pcm);
+    }
+    if (spekoOptions?.keywords?.length) {
+      warnings.push({ type: 'unsupported', feature: 'keywords', details: 'The router does not accept keywords for batch transcription.' });
+    }
     // The router reads the format from the WAV header; anything else is
     // refused here, before an upload that would be billed and then fail.
     if (!isPcm16Wav(audioBytes)) {
@@ -123,6 +132,15 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
         ? value.usage.duration_ms / 1000
         : wavDurationInSeconds(audioBytes);
 
+    const evidence = (value.segments ?? []).flatMap((segment, index) =>
+      segment.speaker || segment.language
+        ? [{ index, ...(segment.speaker ? { speaker: segment.speaker } : {}), ...(segment.language ? { language: segment.language } : {}) }]
+        : [],
+    );
+    const detectedLanguages = [...new Set(evidence.flatMap((item) => item.language ? [item.language] : []))];
+    const language = detectedLanguages.length === 1 ? detectedLanguages[0]
+      : detectedLanguages.length === 0 ? request.language : undefined;
+
     return {
       text: value.text,
       segments: (value.segments ?? []).map((segment) => ({
@@ -130,7 +148,7 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
         startSecond: segment.start_ms / 1000,
         endSecond: segment.end_ms / 1000,
       })),
-      language: request.language !== undefined ? primaryLanguageSubtag(request.language) : undefined,
+      language: language !== undefined ? primaryLanguageSubtag(language) : undefined,
       durationInSeconds,
       warnings,
       response: {
@@ -145,6 +163,7 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
           region: value.route.region,
           attemptId: value.route.attempt_id,
           requestId: responseHeaders?.['speko-request-id'] ?? null,
+          ...(evidence.length > 0 && { segments: evidence }),
         },
       },
     };

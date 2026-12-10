@@ -145,3 +145,18 @@ describe('SpekoTranscriptionModel.doGenerate', () => {
     );
   });
 });
+
+it('wraps raw PCM as WAV and preserves reported segment attribution', async () => {
+  const { model, requests } = createModel('auto', () => okResponse({
+    segments: [{ text: 'salut', start_ms: 0, end_ms: 900, speaker: 'S1', language: 'fr' }],
+  }));
+  const result = await model.doGenerate({
+    audio: new Uint8Array(32000),
+    mediaType: 'audio/pcm',
+    providerOptions: { speko: { pcm: { sampleRate: 16000 }, keywords: ['salut'] } },
+  });
+  expect((await parts(requests[0]?.body)).audio).toEqual(WAV);
+  expect(result.language).toBe('fr');
+  expect(result.providerMetadata?.['speko']?.['segments']).toEqual([{ index: 0, speaker: 'S1', language: 'fr' }]);
+  expect(result.warnings).toEqual([expect.objectContaining({ type: 'unsupported', feature: 'keywords' })]);
+});

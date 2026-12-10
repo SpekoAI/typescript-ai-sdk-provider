@@ -50,7 +50,7 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
     private readonly config: SpekoConfig,
   ) {}
 
-  private async getArgs({ audio, providerOptions }: Parameters<TranscriptionModelV4['doGenerate']>[0]) {
+  private async getArgs({ audio, mediaType, providerOptions }: Parameters<TranscriptionModelV4['doGenerate']>[0]) {
     const warnings: SharedV4Warning[] = [];
 
     const spekoOptions = await parseProviderOptions({
@@ -61,6 +61,9 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
 
     let audioBytes = typeof audio === 'string' ? convertBase64ToUint8Array(audio) : audio;
     if (spekoOptions?.pcm && !isWav(audioBytes)) {
+      if (!canWrapRawPcm(audioBytes, mediaType)) {
+        throw new InvalidArgumentError({ argument: 'audio', message: 'Raw PCM options require signed 16-bit little-endian samples. Convert encoded audio to PCM16 WAV first.' });
+      }
       if (!audioBytes.byteLength || audioBytes.byteLength % (2 * spekoOptions.pcm.channels) !== 0) {
         throw new InvalidArgumentError({ argument: 'audio', message: 'PCM audio must contain complete samples.' });
       }
@@ -89,8 +92,8 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
 
     const batchOptions = {
       ...(spekoOptions?.keywords?.length && { keywords: spekoOptions.keywords }),
-      ...(spekoOptions?.wordTimestamps && { word_timestamps: true }),
-      ...(spekoOptions?.diarization && { diarization: true }),
+      ...(spekoOptions?.wordTimestamps !== undefined && { word_timestamps: spekoOptions.wordTimestamps }),
+      ...(spekoOptions?.diarization !== undefined && { diarization: spekoOptions.diarization }),
     };
 
     const request: SpekoTranscriptionRequest = {
@@ -181,6 +184,13 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
       },
     };
   }
+}
+
+function canWrapRawPcm(bytes: Uint8Array, mediaType: string): boolean {
+  const mime = mediaType.split(';', 1)[0]?.trim().toLowerCase();
+  if (mime !== 'audio/pcm' && mime !== 'audio/x-pcm' && mime !== 'audio/s16le' && mime !== 'application/octet-stream') return false;
+  const header = String.fromCharCode(...bytes.subarray(0, 12));
+  return !/^(?:ID3|OggS|fLaC|RIFF|FORM|.{4}ftyp)/s.test(header);
 }
 
 /**

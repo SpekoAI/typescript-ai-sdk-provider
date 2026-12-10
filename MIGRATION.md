@@ -26,7 +26,7 @@ A missing, blank or relative host throws `LoadSettingError`, and a missing or le
 | 0.x | 1.0 |
 | --- | --- |
 | `speed` | mapped to the provider speed control on supported explicit model IDs. For auto routing use `providerOptions.speko.providerOptions` |
-| `instructions` | mapped to supporting explicit Gemini and OpenAI models. For auto routing use `providerOptions.speko.providerOptions` |
+| `instructions` | mapped to explicit Gemini 3.8 Flash or Flash Lite one-shot TTS. For auto routing use `providerOptions.speko.providerOptions` |
 | sample rate chosen by the provider | you choose it: `providerOptions.speko.sampleRate` (default 24000; `hamsa/default` takes only 8000 or 16000) |
 | `providerOptions.speko.model` | use a `provider/model` model id |
 | `providerOptions.speko.spokenForm` | maps to native normalization on explicit Cartesia Sonic 3.6 models |
@@ -41,7 +41,7 @@ A missing, blank or relative host throws `LoadSettingError`, and a missing or le
   `providerOptions.speko.pcm: { sampleRate, channels }`. Convert other formats to PCM16 WAV.
 - `providerOptions.speko.sttOptions` is removed; use `language`.
 - Set `providerOptions.speko.keywords`, `wordTimestamps`, or `diarization` on
-  supporting models with a router release that serves native file options. Word
+  supporting models with router and cell releases that serve native file options. Word
   timings are available in Speko provider metadata when returned.
 - `segments` come from the router with real timings; `durationInSeconds` is
   the billed duration.

@@ -59,6 +59,6 @@ export const spekoTranscriptionProviderOptionsSchema = z.object({
   diarization: z.boolean().optional(),
 });
 
-export type SpekoTranscriptionProviderOptions = z.infer<
+export type SpekoTranscriptionProviderOptions = z.input<
   typeof spekoTranscriptionProviderOptionsSchema
 >;

@@ -89,11 +89,11 @@ export class SpekoSpeechModel implements SpeechModelV4 {
         }
       }
       if (instructions !== undefined && supplied['instructions'] === undefined &&
-          (provider === 'gemini' || (provider === 'openai' && !model.startsWith('tts-1')))) {
-        resolved['instructions'] = instructions;
+          provider === 'gemini' && /^gemini-3\.8-flash(?:-lite)?-tts$/.test(model)) {
+        resolved['instructions'] = instructions.replace(/\r\n?/g, '\n');
       }
       if (spekoOptions?.spokenForm !== undefined && supplied['normalization'] === undefined &&
-          provider === 'cartesia' && /^sonic-3\.6(?:$|-)/.test(model)) {
+          provider === 'cartesia' && model === 'sonic-3.6') {
         resolved['normalization'] = spekoOptions.spokenForm ? 'auto' : 'off';
       }
       if (Object.keys(resolved).length) {
@@ -197,15 +197,10 @@ export class SpekoSpeechModel implements SpeechModelV4 {
 function speedRange(provider: string, model: string): readonly [number, number] | undefined {
   switch (provider) {
     case 'cartesia':
-      return /^sonic-3(?:\.[56])?(?:$|-)/.test(model)
+      return /^sonic-3(?:\.[56])?$/.test(model)
         ? [0.6, 1.5] : undefined;
     case 'elevenlabs':
-      return model.startsWith('eleven_v3') || model.startsWith('eleven_v4') ? undefined : [0.7, 1.2];
-    case 'minimax':
-    case 'fish':
-      return [0.5, 2];
-    case 'openai':
-      return [0.25, 4];
+      return /^eleven_(?:flash_v2(?:_5)?|multilingual_v2)$/.test(model) ? [0.7, 1.2] : undefined;
     default:
       return undefined;
   }

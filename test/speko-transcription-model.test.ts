@@ -133,6 +133,16 @@ describe('SpekoTranscriptionModel.doGenerate', () => {
     expect(requests).toHaveLength(0);
   });
 
+  it.each(['audio/mpeg', 'application/octet-stream'])('rejects compressed audio with PCM settings and %s', async (mediaType) => {
+    const { model, requests } = createModel();
+    await expect(model.doGenerate({
+      audio: new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0, 0, 0]),
+      mediaType,
+      providerOptions: { speko: { pcm: { sampleRate: 16000 } } },
+    })).rejects.toSatisfy((error: unknown) => InvalidArgumentError.isInstance(error));
+    expect(requests).toHaveLength(0);
+  });
+
   it("turns the router's error envelope into an APICallError", async () => {
     const { model } = createModel('auto', () => errorResponse(400, 'capability_unsupported', false));
     await expect(

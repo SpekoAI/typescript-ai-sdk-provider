@@ -29,7 +29,7 @@ A missing, blank or relative host throws `LoadSettingError`, and a missing or le
 | `instructions` | mapped to supporting explicit Gemini and OpenAI models. For auto routing use `providerOptions.speko.providerOptions` |
 | sample rate chosen by the provider | you choose it: `providerOptions.speko.sampleRate` (default 24000; `hamsa/default` takes only 8000 or 16000) |
 | `providerOptions.speko.model` | use a `provider/model` model id |
-| `providerOptions.speko.spokenForm` | removed; for Cartesia, `{ cartesia: { normalization: 'auto' } }` is the closest setting |
+| `providerOptions.speko.spokenForm` | maps to native normalization on explicit Cartesia Sonic 3.6 models |
 | `language` defaulted to `en` | omitted means English on the router |
 
 ## Transcription

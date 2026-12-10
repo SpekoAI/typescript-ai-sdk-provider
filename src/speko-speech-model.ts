@@ -92,6 +92,10 @@ export class SpekoSpeechModel implements SpeechModelV4 {
           (provider === 'gemini' || (provider === 'openai' && !model.startsWith('tts-1')))) {
         resolved['instructions'] = instructions;
       }
+      if (spekoOptions?.spokenForm !== undefined && supplied['normalization'] === undefined &&
+          provider === 'cartesia' && /^sonic-3\.6(?:$|-)/.test(model)) {
+        resolved['normalization'] = spekoOptions.spokenForm ? 'auto' : 'off';
+      }
       if (Object.keys(resolved).length) {
         vendorOptions = { ...vendorOptions, [provider]: { ...resolved, ...supplied } };
       }
@@ -105,6 +109,13 @@ export class SpekoSpeechModel implements SpeechModelV4 {
       });
     }
 
+    if (spekoOptions?.spokenForm !== undefined &&
+        (routing?.mode !== 'explicit' || vendorOptions?.[routing.provider.trim().toLowerCase()]?.['normalization'] === undefined)) {
+      warnings.push({
+        type: 'unsupported', feature: 'spokenForm',
+        details: 'Spoken form is available as native normalization on Cartesia Sonic 3.6.',
+      });
+    }
     if (objectiveIgnored) {
       warnings.push({
         type: 'unsupported',
@@ -186,7 +197,7 @@ export class SpekoSpeechModel implements SpeechModelV4 {
 function speedRange(provider: string, model: string): readonly [number, number] | undefined {
   switch (provider) {
     case 'cartesia':
-      return ['sonic-3.6', 'sonic-3.5', 'sonic-3'].some((prefix) => model.startsWith(prefix))
+      return /^sonic-3(?:\.[56])?(?:$|-)/.test(model)
         ? [0.6, 1.5] : undefined;
     case 'elevenlabs':
       return model.startsWith('eleven_v3') || model.startsWith('eleven_v4') ? undefined : [0.7, 1.2];

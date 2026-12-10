@@ -22,6 +22,8 @@ export const spekoSpeechProviderOptionsSchema = z.object({
   objective: objectiveSchema.optional(),
   /** Auto routing only among these providers, e.g. `["cartesia", "hopper"]`. */
   providers: z.array(z.string()).optional(),
+  /** Map spoken form to native normalization on supporting model IDs. */
+  spokenForm: z.boolean().optional(),
   /** Output sample rate in Hz, 8000 to 192000. Defaults to 24000. */
   sampleRate: z.number().int().min(8000).max(192000).optional(),
   /**

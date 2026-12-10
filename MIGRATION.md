@@ -40,8 +40,9 @@ A missing, blank or relative host throws `LoadSettingError`, and a missing or le
 - Audio may be PCM16 WAV or raw signed 16-bit little-endian PCM with
   `providerOptions.speko.pcm: { sampleRate, channels }`. Convert other formats to PCM16 WAV.
 - `providerOptions.speko.sttOptions` is removed; use `language`.
-- `providerOptions.speko.keywords` produces an unsupported-option warning.
-  The batch endpoint refuses keyword biasing.
+- Set `providerOptions.speko.keywords`, `wordTimestamps`, or `diarization` on
+  supporting models with a router release that serves native file options. Word
+  timings are available in Speko provider metadata when returned.
 - `segments` come from the router with real timings; `durationInSeconds` is
   the billed duration.
 

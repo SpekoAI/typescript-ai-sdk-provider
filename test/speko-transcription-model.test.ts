@@ -149,14 +149,17 @@ describe('SpekoTranscriptionModel.doGenerate', () => {
 it('wraps raw PCM as WAV and preserves reported segment attribution', async () => {
   const { model, requests } = createModel('auto', () => okResponse({
     segments: [{ text: 'salut', start_ms: 0, end_ms: 900, speaker: 'S1', language: 'fr' }],
+    words: [{ text: 'salut', start_ms: 0, end_ms: 900, speaker: 'S1' }],
   }));
   const result = await model.doGenerate({
     audio: new Uint8Array(32000),
     mediaType: 'audio/pcm',
-    providerOptions: { speko: { pcm: { sampleRate: 16000 }, keywords: ['salut'] } },
+    providerOptions: { speko: { pcm: { sampleRate: 16000 }, keywords: ['salut'], wordTimestamps: true, diarization: true } },
   });
   expect((await parts(requests[0]?.body)).audio).toEqual(WAV);
   expect(result.language).toBe('fr');
   expect(result.providerMetadata?.['speko']?.['segments']).toEqual([{ index: 0, speaker: 'S1', language: 'fr' }]);
-  expect(result.warnings).toEqual([expect.objectContaining({ type: 'unsupported', feature: 'keywords' })]);
+  expect((await parts(requests[0]?.body)).request.options).toEqual({ keywords: ['salut'], word_timestamps: true, diarization: true });
+  expect(result.providerMetadata?.['speko']?.['words']).toEqual([{ text: 'salut', startSecond: 0, endSecond: 0.9, speaker: 'S1' }]);
+  expect(result.warnings).toEqual([]);
 });

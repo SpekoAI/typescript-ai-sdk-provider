@@ -26,6 +26,9 @@ const transcriptionResponseSchema = z.object({
   segments: z
     .array(z.object({ text: z.string(), start_ms: z.number(), end_ms: z.number(), speaker: z.string().optional(), language: z.string().optional() }))
     .optional(),
+  words: z.array(z.object({
+    text: z.string(), start_ms: z.number(), end_ms: z.number(), speaker: z.string().optional(),
+  })).optional(),
   route: z.object({
     provider: z.string(),
     model: z.string(),
@@ -63,9 +66,6 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
       }
       audioBytes = pcmToWav(audioBytes, spekoOptions.pcm);
     }
-    if (spekoOptions?.keywords?.length) {
-      warnings.push({ type: 'unsupported', feature: 'keywords', details: 'The router does not accept keywords for batch transcription.' });
-    }
     // The router reads the format from the WAV header; anything else is
     // refused here, before an upload that would be billed and then fail.
     if (!isPcm16Wav(audioBytes)) {
@@ -87,9 +87,16 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
       });
     }
 
+    const batchOptions = {
+      ...(spekoOptions?.keywords?.length && { keywords: spekoOptions.keywords }),
+      ...(spekoOptions?.wordTimestamps && { word_timestamps: true }),
+      ...(spekoOptions?.diarization && { diarization: true }),
+    };
+
     const request: SpekoTranscriptionRequest = {
       ...(routing !== undefined && { routing }),
       ...(spekoOptions?.language !== undefined && { language: spekoOptions.language }),
+      ...(Object.keys(batchOptions).length > 0 && { options: batchOptions }),
     };
 
     const formData = new FormData();
@@ -164,6 +171,12 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
           attemptId: value.route.attempt_id,
           requestId: responseHeaders?.['speko-request-id'] ?? null,
           ...(evidence.length > 0 && { segments: evidence }),
+          ...(value.words?.length && {
+            words: value.words.map(({ text, start_ms, end_ms, speaker }) => ({
+              text, startSecond: start_ms / 1000, endSecond: end_ms / 1000,
+              ...(speaker !== undefined && { speaker }),
+            })),
+          }),
         },
       },
     };

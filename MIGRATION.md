@@ -25,11 +25,11 @@ A missing, blank or relative host throws `LoadSettingError`, and a missing or le
 
 | 0.x | 1.0 |
 | --- | --- |
-| `speed` | ignored with a warning; use `providerOptions.speko.providerOptions`, e.g. `{ cartesia: { speed: 1.1 } }` |
-| `instructions` | ignored with a warning |
+| `speed` | mapped to the provider speed control on supported explicit model IDs. For auto routing use `providerOptions.speko.providerOptions` |
+| `instructions` | mapped to explicit Gemini 3.8 Flash or Flash Lite one-shot TTS. For auto routing use `providerOptions.speko.providerOptions` |
 | sample rate chosen by the provider | you choose it: `providerOptions.speko.sampleRate` (default 24000; `hamsa/default` takes only 8000 or 16000) |
 | `providerOptions.speko.model` | use a `provider/model` model id |
-| `providerOptions.speko.spokenForm` | removed; for Cartesia, `{ cartesia: { normalization: 'auto' } }` is the closest setting |
+| `providerOptions.speko.spokenForm` | maps to native normalization on explicit Cartesia Sonic 3.6 models |
 | `language` defaulted to `en` | omitted means English on the router |
 
 ## Transcription
@@ -37,12 +37,13 @@ A missing, blank or relative host throws `LoadSettingError`, and a missing or le
 `POST /v1/transcribe` (raw body, `X-Speko-*` headers, SSE response) became
 `POST /v1/stt/transcriptions` (multipart `request` then `audio`, JSON response).
 
-- Audio must be 16-bit integer PCM WAV. Other formats and WAV encodings
-  (24-bit, float) are refused before the request with `InvalidArgumentError`;
-  convert them first.
+- Pass PCM16 WAV as the audio. For decoded signed samples in an `Int16Array`, call
+  `pcm16ToWav(samples, { sampleRate, channels })` first. Convert other containers
+  before passing them to the SDK. URL inputs must already contain PCM16 WAV.
 - `providerOptions.speko.sttOptions` is removed; use `language`.
-- `providerOptions.speko.keywords` is removed: the router refuses transcription
-  options (keywords, diarization, ...) on batch transcription today.
+- Set `providerOptions.speko.keywords`, `wordTimestamps`, or `diarization` on
+  supporting models with router and cell releases that serve native file options. Word
+  timings are available in Speko provider metadata when returned.
 - `segments` come from the router with real timings; `durationInSeconds` is
   the billed duration.
 
@@ -60,7 +61,7 @@ A missing, blank or relative host throws `LoadSettingError`, and a missing or le
 
 `providerMetadata.speko` is `{ provider, model, region, attemptId, requestId,
 characters, sampleRate, outputFormat }` for speech and `{ provider, model, region,
-attemptId, requestId }` for transcription. `failoverCount`, `scoresRunId` and
+attemptId, requestId }` for transcription, plus segment speaker and language labels when the router returns them. `failoverCount`, `scoresRunId` and
 `confidence` are gone.
 
 Errors are `APICallError` with the message `<message> (<code>): <hint>`.

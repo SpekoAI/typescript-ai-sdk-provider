@@ -1,3 +1,4 @@
+import { pcm16ToWav } from '../src/index.js';
 import { APICallError, InvalidArgumentError } from '@ai-sdk/provider';
 import { convertUint8ArrayToBase64 } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
@@ -144,4 +145,22 @@ describe('SpekoTranscriptionModel.doGenerate', () => {
         error.message === 'Refused (capability_unsupported): Do the thing',
     );
   });
+});
+
+it('accepts explicit PCM16 conversion and preserves reported segment attribution', async () => {
+  const { model, requests } = createModel('auto', () => okResponse({
+    segments: [{ text: 'salut', start_ms: 0, end_ms: 900, speaker: 'S1', language: 'fr' }],
+    words: [{ text: 'salut', start_ms: 0, end_ms: 900, speaker: 'S1' }],
+  }));
+  const result = await model.doGenerate({
+    audio: pcm16ToWav(new Int16Array(16000), { sampleRate: 16000 }),
+    mediaType: 'audio/wav',
+    providerOptions: { speko: { keywords: ['salut'], wordTimestamps: true, diarization: true } },
+  });
+  expect((await parts(requests[0]?.body)).audio).toEqual(WAV);
+  expect(result.language).toBe('fr');
+  expect(result.providerMetadata?.['speko']?.['segments']).toEqual([{ index: 0, speaker: 'S1', language: 'fr' }]);
+  expect((await parts(requests[0]?.body)).request.options).toEqual({ keywords: ['salut'], word_timestamps: true, diarization: true });
+  expect(result.providerMetadata?.['speko']?.['words']).toEqual([{ text: 'salut', startSecond: 0, endSecond: 0.9, speaker: 'S1' }]);
+  expect(result.warnings).toEqual([]);
 });

@@ -24,8 +24,11 @@ type TranscriptionModelV4DoGenerateResult = Awaited<ReturnType<TranscriptionMode
 const transcriptionResponseSchema = z.object({
   text: z.string(),
   segments: z
-    .array(z.object({ text: z.string(), start_ms: z.number(), end_ms: z.number() }))
+    .array(z.object({ text: z.string(), start_ms: z.number(), end_ms: z.number(), speaker: z.string().optional(), language: z.string().optional() }))
     .optional(),
+  words: z.array(z.object({
+    text: z.string(), start_ms: z.number(), end_ms: z.number(), speaker: z.string().optional(),
+  })).optional(),
   route: z.object({
     provider: z.string(),
     model: z.string(),
@@ -78,9 +81,16 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
       });
     }
 
+    const batchOptions = {
+      ...(spekoOptions?.keywords?.length && { keywords: spekoOptions.keywords }),
+      ...(spekoOptions?.wordTimestamps !== undefined && { word_timestamps: spekoOptions.wordTimestamps }),
+      ...(spekoOptions?.diarization !== undefined && { diarization: spekoOptions.diarization }),
+    };
+
     const request: SpekoTranscriptionRequest = {
       ...(routing !== undefined && { routing }),
       ...(spekoOptions?.language !== undefined && { language: spekoOptions.language }),
+      ...(Object.keys(batchOptions).length > 0 && { options: batchOptions }),
     };
 
     const formData = new FormData();
@@ -123,6 +133,15 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
         ? value.usage.duration_ms / 1000
         : wavDurationInSeconds(audioBytes);
 
+    const evidence = (value.segments ?? []).flatMap((segment, index) =>
+      segment.speaker || segment.language
+        ? [{ index, ...(segment.speaker ? { speaker: segment.speaker } : {}), ...(segment.language ? { language: segment.language } : {}) }]
+        : [],
+    );
+    const detectedLanguages = [...new Set(evidence.flatMap((item) => item.language ? [item.language] : []))];
+    const language = detectedLanguages.length === 1 ? detectedLanguages[0]
+      : detectedLanguages.length === 0 ? request.language : undefined;
+
     return {
       text: value.text,
       segments: (value.segments ?? []).map((segment) => ({
@@ -130,7 +149,7 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
         startSecond: segment.start_ms / 1000,
         endSecond: segment.end_ms / 1000,
       })),
-      language: request.language !== undefined ? primaryLanguageSubtag(request.language) : undefined,
+      language: language !== undefined ? primaryLanguageSubtag(language) : undefined,
       durationInSeconds,
       warnings,
       response: {
@@ -145,6 +164,13 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
           region: value.route.region,
           attemptId: value.route.attempt_id,
           requestId: responseHeaders?.['speko-request-id'] ?? null,
+          ...(evidence.length > 0 && { segments: evidence }),
+          ...(value.words?.length && {
+            words: value.words.map(({ text, start_ms, end_ms, speaker }) => ({
+              text, startSecond: start_ms / 1000, endSecond: end_ms / 1000,
+              ...(speaker !== undefined && { speaker }),
+            })),
+          }),
         },
       },
     };

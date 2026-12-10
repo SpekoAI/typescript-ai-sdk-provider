@@ -27,6 +27,7 @@ export type SpekoSpeechRequest = {
 export type SpekoTranscriptionRequest = {
   routing?: SpekoRouting;
   language?: string;
+  options?: { keywords?: string[]; word_timestamps?: boolean; diarization?: boolean };
 };
 
 /** Where the router sent a request. */
@@ -40,7 +41,8 @@ export type SpekoRoute = {
 /** `POST /v1/stt/transcriptions` response. */
 export type SpekoTranscriptionResponse = {
   text: string;
-  segments?: { text: string; start_ms: number; end_ms: number; speaker?: string }[];
+  segments?: { text: string; start_ms: number; end_ms: number; speaker?: string; language?: string }[];
+  words?: { text: string; start_ms: number; end_ms: number; speaker?: string }[];
   route: SpekoRoute;
   usage: { duration_ms?: number };
 };

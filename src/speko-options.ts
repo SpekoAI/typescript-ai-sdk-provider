@@ -22,6 +22,8 @@ export const spekoSpeechProviderOptionsSchema = z.object({
   objective: objectiveSchema.optional(),
   /** Auto routing only among these providers, e.g. `["cartesia", "hopper"]`. */
   providers: z.array(z.string()).optional(),
+  /** Map spoken form to native normalization on supporting model IDs. */
+  spokenForm: z.boolean().optional(),
   /** Output sample rate in Hz, 8000 to 192000. Defaults to 24000. */
   sampleRate: z.number().int().min(8000).max(192000).optional(),
   /**
@@ -46,8 +48,10 @@ export const spekoTranscriptionProviderOptionsSchema = z.object({
   objective: objectiveSchema.optional(),
   /** Auto routing only among these providers, e.g. `["deepgram", "cartesia"]`. */
   providers: z.array(z.string()).optional(),
-  // No transcription options (keywords, diarization, ...): the router refuses
-  // them on batch transcription today.
+  /** Vocabulary bias on supporting native file transcription models. */
+  keywords: z.array(z.string()).optional(),
+  wordTimestamps: z.boolean().optional(),
+  diarization: z.boolean().optional(),
 });
 
 export type SpekoTranscriptionProviderOptions = z.infer<

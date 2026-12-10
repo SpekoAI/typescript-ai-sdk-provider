@@ -188,3 +188,25 @@ describe('SpekoSpeechModel.doGenerate', () => {
     );
   });
 });
+
+it('maps supported controls onto one explicitly selected vendor', async () => {
+  const { model, requests } = createModel('cartesia/sonic-3.6');
+  const response = await model.doGenerate({
+    text: 'Book 2',
+    speed: 2,
+    providerOptions: { speko: { spokenForm: true } },
+  });
+  expect(requests[0]?.body).toMatchObject({
+    options: { provider_options: { cartesia: { speed: 1.5, normalization: 'auto' } } },
+  });
+  expect(response.warnings).toEqual([expect.objectContaining({ feature: 'speed' })]);
+});
+
+it('maps neutral instructions to a native Gemini speech route', async () => {
+  const { model, requests } = createModel('gemini/gemini-3.8-flash-lite-tts');
+  const response = await model.doGenerate({ text: 'Hello', instructions: 'Warmly.\r\nSlowly.' });
+  expect(requests[0]?.body).toMatchObject({
+    options: { provider_options: { gemini: { instructions: 'Warmly.\nSlowly.' } } },
+  });
+  expect(response.warnings).toEqual([]);
+});

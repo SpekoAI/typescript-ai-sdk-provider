@@ -70,7 +70,7 @@ import { readFile } from 'node:fs/promises';
 
 const result = await transcribe({
   model: speko.transcription('auto'),
-  audio: await readFile('call.wav'), // PCM16 WAV only
+  audio: await readFile('call.wav'), // PCM16 WAV
   providerOptions: {
     speko: {
       language: 'es-MX',
@@ -82,6 +82,10 @@ console.log(result.text);
 console.log(result.providerMetadata.speko);
 // { provider: 'deepgram', model: 'nova-3', region: '...', attemptId: '...', requestId: '...' }
 ```
+
+Pass PCM16 WAV for file and URL inputs. If you already have decoded signed
+samples in an `Int16Array`, use `pcm16ToWav(samples, { sampleRate, channels })`
+from this package and pass its result as `audio`. Channels default to mono.
 
 ## Model ids
 
@@ -113,6 +117,8 @@ control the router, not one model.
 | `providers` | both | Auto routing among these providers only; overrides a provider-only model id, and is refused next to a `provider/model` id |
 | `sampleRate` | speech | Output sample rate in Hz, 8000 to 192000. Default 24000; some models take fewer rates (`hamsa/default`: 8000 or 16000 only) |
 | `providerOptions` | speech | The vendor's own settings by provider, e.g. `{ cartesia: { speed: 1.1 } }` |
+| `spokenForm` | speech | Native normalization on `cartesia/sonic-3.6`. `true` selects `auto` and `false` selects `off` |
+| `keywords`, `wordTimestamps`, `diarization` | transcription | Native file options on models advertising the requested capability. Requires the router and cell releases that support them |
 
 ## Failover
 
@@ -123,12 +129,15 @@ served it. Use `providers` to control the pool the router may use. A
 
 ## Notes
 
-- Transcription takes PCM16 WAV only; other formats and WAV encodings are
-  refused before the request. The router checks the rest (sample rate,
-  a complete data chunk). `segments` are the router's, in seconds; `durationInSeconds` is
-  the billed duration.
-- Speech `speed` and `instructions` have no router field: they are ignored
-  with a warning. Pass vendor settings through `providerOptions.speko.providerOptions`.
+- Transcription takes PCM16 WAV. Decode compressed recordings before
+  encoding them as PCM16 WAV.
+  `segments` have times in seconds. Word timings and speaker labels, when
+  returned, are in `providerMetadata.speko`.
+- Neutral speech `speed` applies to explicit Cartesia Sonic 3, 3.5 and 3.6
+  and ElevenLabs Flash v2, Flash v2.5 and Multilingual v2. Neutral
+  `instructions` apply to `gemini/gemini-3.8-flash-tts` and
+  `gemini/gemini-3.8-flash-lite-tts`. These require the matching one-shot
+  profiles. For auto routing, pass settings through `providerOptions.speko.providerOptions`.
 - Every request carries an `Idempotency-Key`: the one in the call's
   `headers`, otherwise a fresh one. One key is one operation: use a new key
   for each operation, and the same key for retries of it. A key in the

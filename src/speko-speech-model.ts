@@ -70,26 +70,52 @@ export class SpekoSpeechModel implements SpeechModelV4 {
       });
     }
 
-    if (speed !== undefined) {
-      warnings.push({
-        type: 'unsupported',
-        feature: 'speed',
-        details:
-          'Speed is a vendor setting on the router. Pass it as providerOptions.speko.providerOptions, e.g. { cartesia: { speed: 1.1 } }.',
-      });
-    }
-    if (instructions !== undefined) {
-      warnings.push({
-        type: 'unsupported',
-        feature: 'instructions',
-        details: 'The Speko router has no speaking-style instructions; they were ignored.',
-      });
-    }
-
     const { routing, objectiveIgnored } = routingFor(parseModelId(this.modelId), {
       ...(spekoOptions?.objective !== undefined && { objective: spekoOptions.objective }),
       ...(spekoOptions?.providers !== undefined && { providers: spekoOptions.providers }),
     });
+    let vendorOptions = spekoOptions?.providerOptions;
+    if (routing?.mode === 'explicit') {
+      const provider = routing.provider.trim().toLowerCase();
+      const model = routing.model.trim().toLowerCase();
+      const supplied = vendorOptions?.[provider] ?? {};
+      const resolved: Record<string, boolean | number | string> = {};
+      const range = speedRange(provider, model);
+      if (speed !== undefined && Number.isFinite(speed) && range && supplied['speed'] === undefined) {
+        const value = Math.min(range[1], Math.max(range[0], speed));
+        resolved['speed'] = value;
+        if (value !== speed) {
+          warnings.push({ type: 'unsupported', feature: 'speed', details: `Speed was clamped to ${value} for ${provider}/${model}.` });
+        }
+      }
+      if (instructions !== undefined && supplied['instructions'] === undefined &&
+          provider === 'gemini' && /^gemini-3\.8-flash(?:-lite)?-tts$/.test(model)) {
+        resolved['instructions'] = instructions.replace(/\r\n?/g, '\n');
+      }
+      if (spekoOptions?.spokenForm !== undefined && supplied['normalization'] === undefined &&
+          provider === 'cartesia' && model === 'sonic-3.6') {
+        resolved['normalization'] = spekoOptions.spokenForm ? 'auto' : 'off';
+      }
+      if (Object.keys(resolved).length) {
+        vendorOptions = { ...vendorOptions, [provider]: { ...resolved, ...supplied } };
+      }
+    }
+    for (const [feature, value] of [['speed', speed], ['instructions', instructions]] as const) {
+      if (value === undefined) continue;
+      if (routing?.mode === 'explicit' && vendorOptions?.[routing.provider.trim().toLowerCase()]?.[feature] !== undefined) continue;
+      warnings.push({
+        type: 'unsupported', feature,
+        details: `Pin a model that supports ${feature}, or pass vendor-specific providerOptions.`,
+      });
+    }
+
+    if (spekoOptions?.spokenForm !== undefined &&
+        (routing?.mode !== 'explicit' || vendorOptions?.[routing.provider.trim().toLowerCase()]?.['normalization'] === undefined)) {
+      warnings.push({
+        type: 'unsupported', feature: 'spokenForm',
+        details: 'Spoken form is available as native normalization on Cartesia Sonic 3.6.',
+      });
+    }
     if (objectiveIgnored) {
       warnings.push({
         type: 'unsupported',
@@ -105,8 +131,8 @@ export class SpekoSpeechModel implements SpeechModelV4 {
       ...(routing !== undefined && { routing }),
       ...(voice !== undefined && { voice }),
       ...(resolvedLanguage !== undefined && { language: resolvedLanguage }),
-      ...(spekoOptions?.providerOptions !== undefined && {
-        options: { provider_options: spekoOptions.providerOptions },
+      ...(vendorOptions !== undefined && {
+        options: { provider_options: vendorOptions },
       }),
     };
 
@@ -164,5 +190,18 @@ export class SpekoSpeechModel implements SpeechModelV4 {
         },
       },
     };
+  }
+}
+
+// Matches the relay's neutral settings for explicit speech routes.
+function speedRange(provider: string, model: string): readonly [number, number] | undefined {
+  switch (provider) {
+    case 'cartesia':
+      return /^sonic-3(?:\.[56])?$/.test(model)
+        ? [0.6, 1.5] : undefined;
+    case 'elevenlabs':
+      return /^eleven_(?:flash_v2(?:_5)?|multilingual_v2)$/.test(model) ? [0.7, 1.2] : undefined;
+    default:
+      return undefined;
   }
 }

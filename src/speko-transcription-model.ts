@@ -6,6 +6,7 @@ import {
 import {
   convertBase64ToUint8Array,
   createJsonResponseHandler,
+  detectMediaType,
   parseProviderOptions,
   postFormDataToApi,
 } from '@ai-sdk/provider-utils';
@@ -61,7 +62,7 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
 
     let audioBytes = typeof audio === 'string' ? convertBase64ToUint8Array(audio) : audio;
     if (spekoOptions?.pcm && !isWav(audioBytes)) {
-      if (!canWrapRawPcm(audioBytes, mediaType)) {
+      if (!canWrapRawPcm(audioBytes, mediaType, spekoOptions.pcm)) {
         throw new InvalidArgumentError({ argument: 'audio', message: 'Raw PCM options require signed 16-bit little-endian samples. Convert encoded audio to PCM16 WAV first.' });
       }
       if (!audioBytes.byteLength || audioBytes.byteLength % (2 * spekoOptions.pcm.channels) !== 0) {
@@ -186,11 +187,23 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
   }
 }
 
-function canWrapRawPcm(bytes: Uint8Array, mediaType: string): boolean {
-  const mime = mediaType.split(';', 1)[0]?.trim().toLowerCase();
-  if (mime !== 'audio/pcm' && mime !== 'audio/x-pcm' && mime !== 'audio/s16le' && mime !== 'application/octet-stream') return false;
+function canWrapRawPcm(bytes: Uint8Array, mediaType: string, format: { sampleRate: number; channels: number }): boolean {
+  const [mime, ...parameters] = mediaType.toLowerCase().split(';').map((part) => part.trim());
+  // AI SDK labels an unrecognized byte input audio/wav. An explicit pcm option
+  // declares raw samples, and container bytes take precedence over that option.
+  if (mime !== 'audio/pcm' && mime !== 'audio/x-pcm' && mime !== 'audio/s16le' &&
+      mime !== 'audio/wav' && mime !== 'application/octet-stream') return false;
+  if (!parameters.every((parameter) => {
+    const [name, value] = parameter.split('=').map((part) => part.trim());
+    switch (name) {
+      case 'rate': return value === String(format.sampleRate);
+      case 'channels': return value === String(format.channels);
+      case 'encoding': return value === 's16le' || value === 'pcm_s16le';
+      default: return false;
+    }
+  })) return false;
   const header = String.fromCharCode(...bytes.subarray(0, 12));
-  return !/^(?:ID3|OggS|fLaC|RIFF|FORM|.{4}ftyp)/s.test(header);
+  return detectMediaType({ data: bytes }) === undefined && !/^(?:ID3|RIFF|FORM|.{4}ftyp)/s.test(header);
 }
 
 /**

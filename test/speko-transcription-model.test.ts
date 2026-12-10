@@ -143,6 +143,18 @@ describe('SpekoTranscriptionModel.doGenerate', () => {
     expect(requests).toHaveLength(0);
   });
 
+  it.each([
+    { audio: Uint8Array.of(0x1a, 0x45, 0xdf, 0xa3), mediaType: 'application/octet-stream' },
+    { audio: Uint8Array.of(0xff, 0xfb, 0x90, 0x64), mediaType: 'audio/wav' },
+    { audio: new Uint8Array(12), mediaType: 'audio/pcm; rate=8000' },
+  ])('rejects detected containers or inconsistent PCM metadata', async ({ audio, mediaType }) => {
+    const { model, requests } = createModel();
+    await expect(model.doGenerate({ audio, mediaType,
+      providerOptions: { speko: { pcm: { sampleRate: 16000 } } },
+    })).rejects.toSatisfy((error: unknown) => InvalidArgumentError.isInstance(error));
+    expect(requests).toHaveLength(0);
+  });
+
   it("turns the router's error envelope into an APICallError", async () => {
     const { model } = createModel('auto', () => errorResponse(400, 'capability_unsupported', false));
     await expect(
@@ -163,7 +175,7 @@ it('wraps raw PCM as WAV and preserves reported segment attribution', async () =
   }));
   const result = await model.doGenerate({
     audio: new Uint8Array(32000),
-    mediaType: 'audio/pcm',
+    mediaType: 'audio/wav', // AI SDK fallback media type for an unrecognized byte input.
     providerOptions: { speko: { pcm: { sampleRate: 16000 }, keywords: ['salut'], wordTimestamps: true, diarization: true } },
   });
   expect((await parts(requests[0]?.body)).audio).toEqual(WAV);

@@ -9,6 +9,20 @@
 
 const RIFF_HEADER_BYTES = 44;
 
+/** Encode decoded, interleaved signed 16-bit samples for the transcription input. */
+export function pcm16ToWav(samples: Int16Array, { sampleRate, channels = 1 }: { sampleRate: number; channels?: 1 | 2 }): Uint8Array {
+  if (!(samples instanceof Int16Array) || samples.length === 0 || (channels !== 1 && channels !== 2) || samples.length % channels !== 0) {
+    throw new TypeError('PCM16 needs complete mono or stereo frames in an Int16Array.');
+  }
+  if (!Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 192000) {
+    throw new RangeError('PCM16 sample rate must be an integer from 8000 to 192000 Hz.');
+  }
+  const bytes = new Uint8Array(samples.length * 2);
+  const view = new DataView(bytes.buffer);
+  samples.forEach((sample, index) => view.setInt16(index * 2, sample, true));
+  return pcmToWav(bytes, { sampleRate, channels });
+}
+
 /** A RIFF/WAVE header: bytes 0-3 `RIFF`, 8-11 `WAVE`. */
 export function isWav(bytes: Uint8Array): boolean {
   return bytes.byteLength >= 12 && readAscii(bytes, 0, 4) === 'RIFF' && readAscii(bytes, 8, 4) === 'WAVE';

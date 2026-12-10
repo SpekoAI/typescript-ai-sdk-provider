@@ -48,17 +48,12 @@ export const spekoTranscriptionProviderOptionsSchema = z.object({
   objective: objectiveSchema.optional(),
   /** Auto routing only among these providers, e.g. `["deepgram", "cartesia"]`. */
   providers: z.array(z.string()).optional(),
-  /** Format of headerless signed 16-bit little-endian PCM input. */
-  pcm: z.object({
-    sampleRate: z.number().int().min(8000).max(192000),
-    channels: z.union([z.literal(1), z.literal(2)]).default(1),
-  }).optional(),
   /** Vocabulary bias on supporting native file transcription models. */
   keywords: z.array(z.string()).optional(),
   wordTimestamps: z.boolean().optional(),
   diarization: z.boolean().optional(),
 });
 
-export type SpekoTranscriptionProviderOptions = z.input<
+export type SpekoTranscriptionProviderOptions = z.infer<
   typeof spekoTranscriptionProviderOptionsSchema
 >;

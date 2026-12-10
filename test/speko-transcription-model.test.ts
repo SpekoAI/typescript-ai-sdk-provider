@@ -1,3 +1,4 @@
+import { pcm16ToWav } from '../src/index.js';
 import { APICallError, InvalidArgumentError } from '@ai-sdk/provider';
 import { convertUint8ArrayToBase64 } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
@@ -133,28 +134,6 @@ describe('SpekoTranscriptionModel.doGenerate', () => {
     expect(requests).toHaveLength(0);
   });
 
-  it.each(['audio/mpeg', 'application/octet-stream'])('rejects compressed audio with PCM settings and %s', async (mediaType) => {
-    const { model, requests } = createModel();
-    await expect(model.doGenerate({
-      audio: new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0, 0, 0]),
-      mediaType,
-      providerOptions: { speko: { pcm: { sampleRate: 16000 } } },
-    })).rejects.toSatisfy((error: unknown) => InvalidArgumentError.isInstance(error));
-    expect(requests).toHaveLength(0);
-  });
-
-  it.each([
-    { audio: Uint8Array.of(0x1a, 0x45, 0xdf, 0xa3), mediaType: 'application/octet-stream' },
-    { audio: Uint8Array.of(0xff, 0xfb, 0x90, 0x64), mediaType: 'audio/wav' },
-    { audio: new Uint8Array(12), mediaType: 'audio/pcm; rate=8000' },
-  ])('rejects detected containers or inconsistent PCM metadata', async ({ audio, mediaType }) => {
-    const { model, requests } = createModel();
-    await expect(model.doGenerate({ audio, mediaType,
-      providerOptions: { speko: { pcm: { sampleRate: 16000 } } },
-    })).rejects.toSatisfy((error: unknown) => InvalidArgumentError.isInstance(error));
-    expect(requests).toHaveLength(0);
-  });
-
   it("turns the router's error envelope into an APICallError", async () => {
     const { model } = createModel('auto', () => errorResponse(400, 'capability_unsupported', false));
     await expect(
@@ -168,15 +147,15 @@ describe('SpekoTranscriptionModel.doGenerate', () => {
   });
 });
 
-it('wraps raw PCM as WAV and preserves reported segment attribution', async () => {
+it('accepts explicit PCM16 conversion and preserves reported segment attribution', async () => {
   const { model, requests } = createModel('auto', () => okResponse({
     segments: [{ text: 'salut', start_ms: 0, end_ms: 900, speaker: 'S1', language: 'fr' }],
     words: [{ text: 'salut', start_ms: 0, end_ms: 900, speaker: 'S1' }],
   }));
   const result = await model.doGenerate({
-    audio: new Uint8Array(32000),
-    mediaType: 'audio/wav', // AI SDK fallback media type for an unrecognized byte input.
-    providerOptions: { speko: { pcm: { sampleRate: 16000 }, keywords: ['salut'], wordTimestamps: true, diarization: true } },
+    audio: pcm16ToWav(new Int16Array(16000), { sampleRate: 16000 }),
+    mediaType: 'audio/wav',
+    providerOptions: { speko: { keywords: ['salut'], wordTimestamps: true, diarization: true } },
   });
   expect((await parts(requests[0]?.body)).audio).toEqual(WAV);
   expect(result.language).toBe('fr');

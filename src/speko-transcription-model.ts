@@ -6,7 +6,6 @@ import {
 import {
   convertBase64ToUint8Array,
   createJsonResponseHandler,
-  detectMediaType,
   parseProviderOptions,
   postFormDataToApi,
 } from '@ai-sdk/provider-utils';
@@ -16,7 +15,7 @@ import type { SpekoConfig } from './speko-config.js';
 import { spekoFailedResponseHandler } from './speko-error.js';
 import { parseModelId, routingFor, type SpekoModelId } from './speko-model-id.js';
 import { spekoTranscriptionProviderOptionsSchema } from './speko-options.js';
-import { isPcm16Wav, isWav, pcmToWav, wavDurationInSeconds } from './wav.js';
+import { isPcm16Wav, wavDurationInSeconds } from './wav.js';
 import { noRetryAfterUnkeyedSend, withIdempotencyKey } from './idempotency.js';
 
 type TranscriptionModelV4DoGenerateResult = Awaited<ReturnType<TranscriptionModelV4['doGenerate']>>;
@@ -51,7 +50,7 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
     private readonly config: SpekoConfig,
   ) {}
 
-  private async getArgs({ audio, mediaType, providerOptions }: Parameters<TranscriptionModelV4['doGenerate']>[0]) {
+  private async getArgs({ audio, providerOptions }: Parameters<TranscriptionModelV4['doGenerate']>[0]) {
     const warnings: SharedV4Warning[] = [];
 
     const spekoOptions = await parseProviderOptions({
@@ -60,16 +59,7 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
       schema: spekoTranscriptionProviderOptionsSchema,
     });
 
-    let audioBytes = typeof audio === 'string' ? convertBase64ToUint8Array(audio) : audio;
-    if (spekoOptions?.pcm && !isWav(audioBytes)) {
-      if (!canWrapRawPcm(audioBytes, mediaType, spekoOptions.pcm)) {
-        throw new InvalidArgumentError({ argument: 'audio', message: 'Raw PCM options require signed 16-bit little-endian samples. Convert encoded audio to PCM16 WAV first.' });
-      }
-      if (!audioBytes.byteLength || audioBytes.byteLength % (2 * spekoOptions.pcm.channels) !== 0) {
-        throw new InvalidArgumentError({ argument: 'audio', message: 'PCM audio must contain complete samples.' });
-      }
-      audioBytes = pcmToWav(audioBytes, spekoOptions.pcm);
-    }
+    const audioBytes = typeof audio === 'string' ? convertBase64ToUint8Array(audio) : audio;
     // The router reads the format from the WAV header; anything else is
     // refused here, before an upload that would be billed and then fail.
     if (!isPcm16Wav(audioBytes)) {
@@ -185,25 +175,6 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
       },
     };
   }
-}
-
-function canWrapRawPcm(bytes: Uint8Array, mediaType: string, format: { sampleRate: number; channels: number }): boolean {
-  const [mime, ...parameters] = mediaType.toLowerCase().split(';').map((part) => part.trim());
-  // AI SDK labels an unrecognized byte input audio/wav. An explicit pcm option
-  // declares raw samples, and container bytes take precedence over that option.
-  if (mime !== 'audio/pcm' && mime !== 'audio/x-pcm' && mime !== 'audio/s16le' &&
-      mime !== 'audio/wav' && mime !== 'application/octet-stream') return false;
-  if (!parameters.every((parameter) => {
-    const [name, value] = parameter.split('=').map((part) => part.trim());
-    switch (name) {
-      case 'rate': return value === String(format.sampleRate);
-      case 'channels': return value === String(format.channels);
-      case 'encoding': return value === 's16le' || value === 'pcm_s16le';
-      default: return false;
-    }
-  })) return false;
-  const header = String.fromCharCode(...bytes.subarray(0, 12));
-  return detectMediaType({ data: bytes }) === undefined && !/^(?:ID3|RIFF|FORM|.{4}ftyp)/s.test(header);
 }
 
 /**

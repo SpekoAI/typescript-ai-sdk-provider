@@ -83,6 +83,10 @@ console.log(result.providerMetadata.speko);
 // { provider: 'deepgram', model: 'nova-3', region: '...', attemptId: '...', requestId: '...' }
 ```
 
+Pass PCM16 WAV for file and URL inputs. If you already have decoded signed
+samples in an `Int16Array`, use `pcm16ToWav(samples, { sampleRate, channels })`
+from this package and pass its result as `audio`. Channels default to mono.
+
 ## Model ids
 
 The model id selects a routing strategy, not a single model:
@@ -114,7 +118,6 @@ control the router, not one model.
 | `sampleRate` | speech | Output sample rate in Hz, 8000 to 192000. Default 24000; some models take fewer rates (`hamsa/default`: 8000 or 16000 only) |
 | `providerOptions` | speech | The vendor's own settings by provider, e.g. `{ cartesia: { speed: 1.1 } }` |
 | `spokenForm` | speech | Native normalization on `cartesia/sonic-3.6`. `true` selects `auto` and `false` selects `off` |
-| `pcm` | transcription | For headerless s16le samples, pass `{ sampleRate, channels }`. Channels default to mono |
 | `keywords`, `wordTimestamps`, `diarization` | transcription | Native file options on models advertising the requested capability. Requires the router and cell releases that support them |
 
 ## Failover
@@ -126,8 +129,8 @@ served it. Use `providers` to control the pool the router may use. A
 
 ## Notes
 
-- Transcription takes PCM16 WAV or raw signed 16-bit little-endian PCM with
-  explicit format settings. Convert compressed recordings to PCM16 WAV first.
+- Transcription takes PCM16 WAV. Decode compressed recordings before
+  encoding them as PCM16 WAV.
   `segments` have times in seconds. Word timings and speaker labels, when
   returned, are in `providerMetadata.speko`.
 - Neutral speech `speed` applies to explicit Cartesia Sonic 3, 3.5 and 3.6

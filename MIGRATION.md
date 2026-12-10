@@ -37,8 +37,9 @@ A missing, blank or relative host throws `LoadSettingError`, and a missing or le
 `POST /v1/transcribe` (raw body, `X-Speko-*` headers, SSE response) became
 `POST /v1/stt/transcriptions` (multipart `request` then `audio`, JSON response).
 
-- Audio may be PCM16 WAV or raw signed 16-bit little-endian PCM with
-  `providerOptions.speko.pcm: { sampleRate, channels }`. Convert other formats to PCM16 WAV.
+- Pass PCM16 WAV as the audio. For decoded signed samples in an `Int16Array`, call
+  `pcm16ToWav(samples, { sampleRate, channels })` first. Convert other containers
+  before passing them to the SDK. URL inputs must already contain PCM16 WAV.
 - `providerOptions.speko.sttOptions` is removed; use `language`.
 - Set `providerOptions.speko.keywords`, `wordTimestamps`, or `diarization` on
   supporting models with router and cell releases that serve native file options. Word

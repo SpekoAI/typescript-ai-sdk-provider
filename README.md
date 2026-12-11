@@ -70,7 +70,7 @@ import { readFile } from 'node:fs/promises';
 
 const result = await transcribe({
   model: speko.transcription('auto'),
-  audio: await readFile('call.wav'), // PCM16 WAV
+  audio: await readFile('call.wav'),
   providerOptions: {
     speko: {
       language: 'es-MX',
@@ -80,11 +80,12 @@ const result = await transcribe({
 
 console.log(result.text);
 console.log(result.providerMetadata.speko);
-// { provider: 'deepgram', model: 'nova-3', region: '...', attemptId: '...', requestId: '...' }
+// { provider: 'deepgram', model: 'nova-3', region: '...', attemptId: '...', requestId: '...', confidence: 0.93 }
 ```
 
-Pass PCM16 WAV for file and URL inputs. If you already have decoded signed
-samples in an `Int16Array`, use `pcm16ToWav(samples, { sampleRate, channels })`
+Pass the original WAV, MP3, M4A, OGG, FLAC or WebM for file and URL inputs.
+Files other than PCM16 WAV require native decoding on the router. For decoded
+signed samples in an `Int16Array`, use `pcm16ToWav(samples, { sampleRate, channels })`
 from this package and pass its result as `audio`. Channels default to mono.
 
 ## Model ids
@@ -129,10 +130,9 @@ served it. Use `providers` to control the pool the router may use. A
 
 ## Notes
 
-- Transcription takes PCM16 WAV. Decode compressed recordings before
-  encoding them as PCM16 WAV.
-  `segments` have times in seconds. Word timings and speaker labels, when
-  returned, are in `providerMetadata.speko`.
+- `segments` have times in seconds. `providerMetadata.speko.confidence`
+  is `null` when the provider reports no score. Word timings and speaker
+  labels are also available in Speko provider metadata when returned.
 - Neutral speech `speed` applies to explicit Cartesia Sonic 3, 3.5 and 3.6
   and ElevenLabs Flash v2, Flash v2.5 and Multilingual v2. Neutral
   `instructions` apply to `gemini/gemini-3.8-flash-tts` and

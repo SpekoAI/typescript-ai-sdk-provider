@@ -123,13 +123,23 @@ describe('SpekoTranscriptionModel.doGenerate', () => {
       region: 'us-east-1',
       attemptId: 'att_1',
       requestId: 'req_7',
+      confidence: null,
     });
   });
 
-  it('refuses audio that is not WAV before any request', async () => {
+  it('uploads encoded containers unchanged and returns the measured confidence', async () => {
+    const { model, requests } = createModel('auto', () => okResponse({ confidence: 0, usage: { duration_ms: 1250 } }));
+    const audio = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const result = await model.doGenerate({ audio, mediaType: 'audio/mpeg', providerOptions: {} });
+    expect((await parts(requests[0]?.body)).audio).toEqual(audio);
+    expect(result.durationInSeconds).toBe(1.25);
+    expect(result.providerMetadata?.['speko']?.['confidence']).toBe(0);
+  });
+
+  it('refuses empty audio before any request', async () => {
     const { model, requests } = createModel();
     await expect(
-      model.doGenerate({ audio: new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0, 0, 0]), mediaType: 'audio/mpeg', providerOptions: {} }),
+      model.doGenerate({ audio: new Uint8Array(), mediaType: 'audio/wav', providerOptions: {} }),
     ).rejects.toSatisfy((error: unknown) => InvalidArgumentError.isInstance(error));
     expect(requests).toHaveLength(0);
   });

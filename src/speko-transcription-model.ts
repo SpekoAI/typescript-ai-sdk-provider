@@ -23,6 +23,7 @@ type TranscriptionModelV4DoGenerateResult = Awaited<ReturnType<TranscriptionMode
 /** `POST /v1/stt/transcriptions` response (the fields this provider reads). */
 const transcriptionResponseSchema = z.object({
   text: z.string(),
+  confidence: z.number().min(0).max(1).optional(),
   segments: z
     .array(z.object({ text: z.string(), start_ms: z.number(), end_ms: z.number(), speaker: z.string().optional(), language: z.string().optional() }))
     .optional(),
@@ -60,13 +61,8 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
     });
 
     const audioBytes = typeof audio === 'string' ? convertBase64ToUint8Array(audio) : audio;
-    // The router reads the format from the WAV header; anything else is
-    // refused here, before an upload that would be billed and then fail.
-    if (!isPcm16Wav(audioBytes)) {
-      throw new InvalidArgumentError({
-        argument: 'audio',
-        message: 'Speko transcribes PCM16 WAV audio (RIFF/WAVE). Convert other formats first.',
-      });
+    if (audioBytes.byteLength === 0) {
+      throw new InvalidArgumentError({ argument: 'audio', message: 'The audio must not be empty.' });
     }
 
     const { routing, objectiveIgnored } = routingFor(parseModelId(this.modelId), {
@@ -103,7 +99,7 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
     formData.append(
       'audio',
       new Blob([audioBytes as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' }),
-      'audio.wav',
+      'audio',
     );
 
     return { formData, request, audioBytes, warnings };
@@ -131,7 +127,7 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
     const durationInSeconds =
       value.usage.duration_ms !== undefined
         ? value.usage.duration_ms / 1000
-        : wavDurationInSeconds(audioBytes);
+        : isPcm16Wav(audioBytes) ? wavDurationInSeconds(audioBytes) : undefined;
 
     const evidence = (value.segments ?? []).flatMap((segment, index) =>
       segment.speaker || segment.language
@@ -164,6 +160,7 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
           region: value.route.region,
           attemptId: value.route.attempt_id,
           requestId: responseHeaders?.['speko-request-id'] ?? null,
+          confidence: value.confidence ?? null,
           ...(evidence.length > 0 && { segments: evidence }),
           ...(value.words?.length && {
             words: value.words.map(({ text, start_ms, end_ms, speaker }) => ({

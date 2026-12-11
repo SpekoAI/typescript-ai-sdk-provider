@@ -41,6 +41,7 @@ export type SpekoRoute = {
 /** `POST /v1/stt/transcriptions` response. */
 export type SpekoTranscriptionResponse = {
   text: string;
+  confidence?: number;
   segments?: { text: string; start_ms: number; end_ms: number; speaker?: string; language?: string }[];
   words?: { text: string; start_ms: number; end_ms: number; speaker?: string }[];
   route: SpekoRoute;

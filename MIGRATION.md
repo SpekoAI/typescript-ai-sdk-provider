@@ -37,9 +37,10 @@ A missing, blank or relative host throws `LoadSettingError`, and a missing or le
 `POST /v1/transcribe` (raw body, `X-Speko-*` headers, SSE response) became
 `POST /v1/stt/transcriptions` (multipart `request` then `audio`, JSON response).
 
-- Pass the original WAV, MP3, M4A, OGG, FLAC or WebM audio. Compressed
-  formats require a router that offers native file decoding. For decoded
-  signed samples, call `pcm16ToWav(samples, { sampleRate, channels })` first.
+- Pass the original WAV, MP3, M4A, OGG, FLAC or WebM audio. A router that
+  offers native file decoding handles compressed files and WAV encodings
+  such as 24-bit PCM. Use PCM16 WAV with an earlier router. For decoded signed
+  samples, call `pcm16ToWav(samples, { sampleRate, channels })` first.
 - `providerOptions.speko.sttOptions` is removed; use `language`.
 - Set `providerOptions.speko.keywords`, `wordTimestamps`, or `diarization` on
   supporting models with router and cell releases that serve native file options. Word
@@ -62,8 +63,9 @@ A missing, blank or relative host throws `LoadSettingError`, and a missing or le
 
 `providerMetadata.speko` is `{ provider, model, region, attemptId, requestId,
 characters, sampleRate, outputFormat }` for speech and `{ provider, model, region,
-attemptId, requestId }` for transcription, plus segment speaker and language labels when the router returns them. `failoverCount`, `scoresRunId` and
-`confidence` are gone.
+attemptId, requestId, confidence }` for transcription, plus segment speaker
+and language labels when the router returns them. The confidence is a number
+or `null`. The old `failoverCount` and `scoresRunId` fields are gone.
 
 Errors are `APICallError` with the message `<message> (<code>): <hint>`.
 `isRetryable` is the router's `retryable` when the call has its own

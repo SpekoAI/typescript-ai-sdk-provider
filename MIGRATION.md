@@ -45,9 +45,10 @@ A missing, blank or relative host throws `LoadSettingError`, and a missing or le
 - Set `providerOptions.speko.keywords`, `wordTimestamps`, or `diarization` on
   supporting models with router and cell releases that serve native file options. Word
   timings are available in Speko provider metadata when returned.
-- `segments` come from the router with real timings; `durationInSeconds` is
-  the billed duration. Provider confidence is restored in
-  `providerMetadata.speko.confidence` when available.
+- `segments` come from the router with real timings. `durationInSeconds` uses
+  the billed duration when present. Without it, the SDK uses the duration it
+  can read from PCM16 WAV and leaves it undefined for other inputs. Provider
+  confidence is available in `providerMetadata.speko.confidence`.
 
 ## Routing options
 

@@ -3,8 +3,8 @@
  *
  * The router's `/v1/tts/speech` returns raw PCM in the format the request
  * asked for (s16le mono here). AI SDK consumers expect a playable container,
- * so the speech model wraps the PCM into a WAV file. The transcription model
- * accepts WAV only and reads its duration from the header.
+ * so the speech model wraps the PCM into a WAV file. Transcription uses these
+ * helpers for raw PCM input and for a duration fallback on PCM16 WAV uploads.
  */
 
 const RIFF_HEADER_BYTES = 44;

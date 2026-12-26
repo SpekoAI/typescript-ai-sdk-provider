@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- Report a transcript that stops before the audio ends as a warning, and give
+  it no segment.
+
 ## 0.1.1
 
 ### Fixes

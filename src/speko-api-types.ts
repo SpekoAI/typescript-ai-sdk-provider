@@ -58,6 +58,8 @@ export type SpekoTranscribeDoneEvent = {
   confidence: number | null;
   failoverCount: number;
   scoresRunId: string | null;
+  /** `transcript_truncated`: the provider stopped before the audio ended. */
+  warnings?: Array<{ kind: string }>;
 };
 
 /** `error` SSE event payload of `POST /v1/transcribe`. */

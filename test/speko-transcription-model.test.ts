@@ -188,6 +188,26 @@ describe('SpekoTranscriptionModel.doGenerate', () => {
     expect(result.segments).toEqual([{ text: 'hello world', startSecond: 0, endSecond: 2 }]);
   });
 
+  it('warns about a cut transcript and claims no segment for it', async () => {
+    const body = SSE_OK.replace(
+      /\}\n\n$/,
+      ',"warnings":[null,{"kind":"transcript_truncated","provider":"gemini","model":"gemini-3.5-transcribe"}]}\n\n',
+    );
+    const { model } = createModel('auto', () => sseResponse(body));
+
+    const result = await model.doGenerate({
+      audio: pcmToWav(new Uint8Array(64000), { sampleRate: 16000 }),
+      mediaType: 'audio/wav',
+      providerOptions: {},
+    });
+
+    expect(result.text).toBe('hello world');
+    expect(result.segments).toEqual([]);
+    expect(result.warnings).toEqual([
+      { type: 'other', message: expect.stringContaining('stopped before the audio ended') },
+    ]);
+  });
+
   it('throws APICallError when the stream reports an error event', async () => {
     const sse = [
       'event: error',

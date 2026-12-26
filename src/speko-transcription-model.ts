@@ -22,6 +22,9 @@ import { parsePcmSampleRate, wavDurationInSeconds } from './wav.js';
 
 const DEFAULT_LANGUAGE = 'en';
 
+const TRUNCATED_MESSAGE =
+  'The provider stopped before the audio ended. The text covers only the start of the recording.';
+
 type TranscriptionModelV4DoGenerateResult = Awaited<ReturnType<TranscriptionModelV4['doGenerate']>>;
 
 export class SpekoTranscriptionModel implements TranscriptionModelV4 {
@@ -129,8 +132,11 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
     // container makes the audio duration deterministic (WAV header or raw
     // PCM with an explicit rate), report it and one whole-transcript segment.
     const durationInSeconds = audioDurationInSeconds(audioBytes, options.mediaType);
+    const truncated =
+      done.warnings?.some((warning) => warning.kind === 'transcript_truncated') ?? false;
+    // A cut transcript covers less than the audio, so it gets no segment.
     const segments =
-      durationInSeconds !== undefined && done.text.length > 0
+      durationInSeconds !== undefined && done.text.length > 0 && !truncated
         ? [{ text: done.text, startSecond: 0, endSecond: durationInSeconds }]
         : [];
 
@@ -139,7 +145,7 @@ export class SpekoTranscriptionModel implements TranscriptionModelV4 {
       segments,
       language: primaryLanguageSubtag(language),
       durationInSeconds,
-      warnings,
+      warnings: truncated ? [...warnings, { type: 'other', message: TRUNCATED_MESSAGE }] : warnings,
       response: {
         timestamp: currentDate,
         modelId: `${done.provider}/${done.model}`,
@@ -237,6 +243,9 @@ function parseDoneEvent(data: unknown): SpekoTranscribeDoneEvent | undefined {
         ? record['failoverCount']
         : 0,
     scoresRunId: typeof record['scoresRunId'] === 'string' ? record['scoresRunId'] : null,
+    ...(Array.isArray(record['warnings']) && {
+      warnings: record['warnings'].filter((warning) => typeof warning?.kind === 'string'),
+    }),
   };
 }
 
